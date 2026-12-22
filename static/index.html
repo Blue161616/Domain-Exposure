@@ -6,12 +6,13 @@
 <title>Domain Exposure</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
   :root {
     /* Stealth4 theme */
     --bg: #050D22; --panel: #0C1E45; --panel2: #0A1C42; --border: #1C3766; --text: #EAF2FF;
     --muted: #93ACD3; --accent: #3FA9FF; --accent-2: #8FE3FF; --ink: #050D22;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --b-om: #22c55e; --b-ou: #eab308; --b-tp: #3FA9FF;
     --b-ex: #64748b; --b-un: #ef4444; --b-nr: #8b5cf6;
   }
@@ -104,25 +105,60 @@
   .tile[data-b="unresolved"] { --tc: var(--b-nr); }
   /* Phase 5 — exposure matrix, filters, Act-now worklist */
   #tiles.tiles { display: block; }
-  .xt { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
+  .xt { position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto;
+    box-shadow: 0 0 0 1px rgba(63,169,255,.05), 0 20px 50px -26px rgba(0,0,0,.75); }
   .xt table { width: 100%; min-width: 860px; border-collapse: collapse; table-layout: fixed; }
   .xt th, .xt td { padding: 12px 16px; text-align: left; vertical-align: top; font-weight: 400;
     border-bottom: 1px solid var(--border); text-transform: none; letter-spacing: normal; }
   .xt th + th, .xt td + td, .xt th + td { border-left: 1px solid var(--border); }
   .xt col.lead { width: 27%; }
-  .xt .big { display: block; font-size: 30px; line-height: 1.1; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+  .xt .big { display: block; font-family: var(--mono); font-size: 30px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; color: var(--text); font-variant-numeric: tabular-nums; }
   .xt .lab { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
   .xt .big + .lab { margin-top: 4px; }
   .xt .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
   .xt button { all: unset; cursor: pointer; display: block; border-radius: 6px; }
   .xt button:hover .lab, .xt button.num:hover { text-decoration: underline; }
   .xt button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  .xt .num, .xt button.num { font-size: 15px; font-weight: 650; color: #fbbf24; }
+  .xt .num, .xt button.num { font-family: var(--mono); font-size: 14px; font-weight: 600; color: #fbbf24; }
   .xt .num.s-conf { color: #f87171; } .xt .num.s-pat { color: #4ade80; }
   .xt .num.neu { color: var(--text); } .xt .num.nil { color: var(--muted); font-weight: 400; }
   .xt .exp { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em;
     color: #fff; background: var(--b-un); padding: 2px 7px; border-radius: 5px; margin-left: 8px;
-    vertical-align: 1px; }
+    vertical-align: 1px; animation: exp-pulse 2.4s ease-out infinite; }
+  @keyframes exp-pulse { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); } 70% { box-shadow: 0 0 0 5px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
+  /* ── Full-HUD matrix chrome ───────────────────────────────────────────── */
+  .xt table, .xt .foot, .xt-hud { position: relative; z-index: 1; }
+  .xt::before { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; border-radius: 12px;
+    background: repeating-linear-gradient(0deg, rgba(63,169,255,.035) 0 1px, transparent 1px 3px); }
+  .xt::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; pointer-events: none; z-index: 3;
+    border-radius: 12px 12px 0 0; background: linear-gradient(90deg, transparent 0%, var(--accent-2) 50%, transparent 100%);
+    background-size: 42% 100%; background-repeat: no-repeat; opacity: .85; animation: xt-scan 4.5s linear infinite; }
+  @keyframes xt-scan { 0% { background-position: -45% 0; } 100% { background-position: 145% 0; } }
+  .xt .hc { position: absolute; width: 14px; height: 14px; pointer-events: none; z-index: 3; opacity: .8; }
+  .xt .hc.tl { top: 8px; left: 8px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .xt .hc.tr { top: 8px; right: 8px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+  .xt .hc.bl { bottom: 8px; left: 8px; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); }
+  .xt .hc.br { bottom: 8px; right: 8px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); }
+  .xt-hud { display: flex; align-items: center; padding: 11px 16px 0 26px; }
+  .xt-eyebrow { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 10.5px;
+    font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+  .xt-eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--b-om);
+    animation: hud-pulse 2.2s ease-out infinite; }
+  @keyframes hud-pulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 70% { box-shadow: 0 0 0 6px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+  .xt thead .big { text-shadow: 0 0 18px rgba(63,169,255,.5); }
+  .xt .sub.mono { font-family: var(--mono); font-size: 11px; letter-spacing: -.01em; }
+  /* Verdict heatmap: cells tint by state; unknown stays neutral (never green). */
+  .xt td.sev-conf { background: rgba(248,81,73,.09); }
+  .xt td.sev-need { background: rgba(251,191,36,.08); }
+  .xt td.sev-pat  { background: rgba(74,222,128,.07); }
+  /* Severity rail: left edge of each threat row, keyed to its worst current verdict. */
+  .xt tr[data-sev] > th:first-child::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
+  .xt tr[data-sev] > th:first-child { position: relative; }
+  .xt tr[data-sev="conf"] > th:first-child::before { background: var(--b-un); box-shadow: 0 0 10px rgba(239,68,68,.5); }
+  .xt tr[data-sev="need"] > th:first-child::before { background: #fbbf24; }
+  .xt tr[data-sev="pat"]  > th:first-child::before { background: var(--b-om); }
+  .xt tr[data-sev="none"] > th:first-child::before { background: var(--b-ex); }
+  @media (prefers-reduced-motion: reduce) { .xt::after, .xt-eyebrow .dot, .xt .exp { animation: none; } }
   .xt td.on, .xt th.on { background: rgba(63,169,255,.16); }
   .xt .foot { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 10px 16px; font-size: 12.5px; color: var(--muted); }
   .xt .foot .warn { color: #fbbf24; flex: 1 1 420px; line-height: 1.45; }
@@ -736,11 +772,19 @@ function renderThreatTiles(assets) {
   const cves = m.groups.map(g => `<td${cveOn(g) ? ' class="on"' : ""}>${g.cves
     ? `<button class="num" onclick="pickCell('${g.own}','${g.mde}','','',true)">${g.cves} asset${g.cves === 1 ? "" : "s"}</button>`
     : `<span class="num nil">None seen</span>`}</td>`).join("");
-  const rows = THREATS.map(p => `<tr><th scope="row"><span class="lab">${esc(p.name)}${p.exploited ? '<span class="exp">Exploited</span>' : ""}</span>
-    <span class="sub">${esc([p.cve, p.fix_date && `fix ${p.fix_date}`].filter(Boolean).join(" · "))}</span></th>${m.groups.map(g => {
+  // Row rail = worst current verdict across the columns (honest: patched stays green even if exploited).
+  const rsev = p => {
+    let c = 0, n = 0, pa = 0;
+    m.groups.forEach(g => { const t = g.threats[p.id]; c += t.confirmed; n += t.needs_checking; pa += t.patched; });
+    return c ? "conf" : n ? "need" : pa ? "pat" : "none";
+  };
+  const rows = THREATS.map(p => `<tr data-sev="${rsev(p)}"><th scope="row"><span class="lab">${esc(p.name)}${p.exploited ? '<span class="exp">Exploited</span>' : ""}</span>
+    <span class="sub mono">${esc([p.cve, p.fix_date && `fix ${p.fix_date}`].filter(Boolean).join(" · "))}</span></th>${m.groups.map(g => {
+      const t = g.threats[p.id];
       const body = seg(g, p.id, "confirmed", "s-conf", "confirmed") + seg(g, p.id, "needs_checking", "s-need", "to check") + seg(g, p.id, "patched", "s-pat", "patched");
-      const blind = g.threats[p.id].unknown;
-      return `<td${on(g, p.id)}>${body || '<span class="num nil">None seen</span>'}${blind ? `<span class="sub">${blind} unknown</span>` : ""}</td>`;
+      const csev = t.confirmed ? "sev-conf" : t.needs_checking ? "sev-need" : t.patched ? "sev-pat" : "";
+      const cls = [same(g, p.id) ? "on" : "", csev].filter(Boolean).join(" ");
+      return `<td${cls ? ` class="${cls}"` : ""}>${body || '<span class="num nil">None seen</span>'}${t.unknown ? `<span class="sub mono">${t.unknown} unknown</span>` : ""}</td>`;
     }).join("")}</tr>`).join("");
   // A source that failed is never tucked away: the chips stay open until all are ok.
   const failed = RUN.sources.some(x => x.status !== "ok");
@@ -749,7 +793,9 @@ function renderThreatTiles(assets) {
   const warn = m.noInventory ? `<span class="warn">${m.noInventory} of ${m.groups[0].total} Defender assets have no software or CVE data loaded, so Defender can't confirm or clear them.
     <button onclick="toggleSetup()">Add software inventory</button></span>` : "";
   const toggle = failed ? "" : `<button aria-expanded="${open}" onclick="toggleSources()">${open ? "Hide" : "Show"} data sources (${RUN.sources.length})</button>`;
-  el.innerHTML = `<div class="xt"><table><colgroup><col class="lead"><col><col><col><col></colgroup>
+  el.innerHTML = `<div class="xt"><i class="hc tl"></i><i class="hc tr"></i><i class="hc bl"></i><i class="hc br"></i>
+    <div class="xt-hud"><span class="xt-eyebrow"><i class="dot"></i>Exposure matrix · Live</span></div>
+    <table><colgroup><col class="lead"><col><col><col><col></colgroup>
     <thead><tr><th scope="col"><button onclick="pickCell('','')"><span class="big">${assets.length}</span><span class="lab">Internet-facing assets</span>
       <span class="sub">${assets.filter(hasWebPort).length} with a web port seen</span></button></th>${head}</tr></thead>
     <tbody><tr><th scope="row"><span class="lab">Software identified</span><span class="sub">the rest are unknown, not safe</span></th>${seen}</tr>
