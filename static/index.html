@@ -307,6 +307,38 @@
     border-radius: 6px; padding: 0 5px; margin-left: 3px; }
   details.ipx[open] summary { margin-bottom: 4px; }
   details.ipx > code { margin-top: 2px; }
+  /* Click-to-expand asset detail */
+  tr.ar { cursor: pointer; }
+  tr.ar td:first-child { position: relative; }
+  .caret { display: inline-block; width: 12px; color: var(--muted); font-size: 10px;
+    transition: transform .15s ease; margin-right: 4px; }
+  tr.ar.open .caret { transform: rotate(90deg); color: var(--accent); }
+  tr.ar.open td { background: rgba(63,169,255,.05); }
+  tr.detailrow > td { padding: 0; border-bottom: 1px solid var(--border);
+    background: rgba(5,13,34,.55); }
+  tr.detailrow.hidden { display: none; }
+  .dx-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px 26px; padding: 14px 18px 16px; }
+  .dsec { min-width: 0; }
+  .dsec > h4 { margin: 0 0 7px; font-size: 10px; text-transform: uppercase; letter-spacing: .5px;
+    color: var(--accent); font-weight: 700; }
+  .kv { display: grid; grid-template-columns: 116px 1fr; gap: 4px 10px; font-size: 12px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; color: var(--text); word-break: break-word; }
+  .cvelist { display: flex; flex-direction: column; gap: 5px; }
+  .cveitem { display: flex; align-items: baseline; gap: 8px; font-size: 12px;
+    padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; background: rgba(255,255,255,.015); }
+  .cveitem .cid { font-family: var(--mono); font-weight: 700; color: var(--text); white-space: nowrap; }
+  .cveitem .csw { color: var(--muted); flex: 1; min-width: 0; }
+  .sevchip { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+    padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+  .sev-critical { background: rgba(248,81,73,.18); color: #f85149; border: 1px solid rgba(248,81,73,.5); }
+  .sev-high { background: rgba(240,136,62,.16); color: #f0883e; border: 1px solid rgba(240,136,62,.5); }
+  .sev-medium { background: rgba(210,153,34,.16); color: #d29922; border: 1px solid rgba(210,153,34,.45); }
+  .sev-low, .sev-unknown { background: rgba(110,118,129,.14); color: #8b949e; border: 1px solid rgba(110,118,129,.4); }
+  .cvesrc { font-size: 9px; color: #6e7681; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .dmuted { color: var(--muted); font-size: 12px; }
+  .dnote { color: #d29922; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -547,6 +579,7 @@ function providerIcon(name) {
 let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "live", SNIPS = {}, DOMAINS = [], TAB = "actnow", THREATS = [];
 // Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
 let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" }, THREATFILTER = null;
+const OPEN_ASSETS = new Set();  // asset keys whose click-to-expand detail is open
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
 function normDomain(s) {
@@ -1013,24 +1046,11 @@ function _pick(values, order) {
   return values[0] || "";
 }
 function ownershipCell(a) {
+  // Pill only — the subscription / owner tag / named location / hoster that used
+  // to sit here now live in the click-to-expand detail panel (assetDetail).
   const own = _pick(a.ips.map(r => r.ownership), OWN_PRIORITY);
   const label = (a.ips.find(r => r.ownership === own) || {}).ownership_label || own;
-  let detail = "";
-  if (own === "ours") {
-    const tags = [...new Set(a.ips.map(r => r.azure_owner_tag || r.azure_subscription_name).filter(Boolean))];
-    if (tags.length) {
-      detail = `<div class="bk">${esc(tags.join(", "))}</div>`;
-    } else {
-      // On-prem / network "ours" (in a trusted named location, not Azure): the
-      // location is the actionable context — which site to go identify it at.
-      const locs = [...new Set(a.ips.filter(r => r.named_location && !r.azure_resource_id).map(r => r.named_location))];
-      detail = locs.length ? `<div class="bk" title="In a trusted named location (Entra) — identify the device there">Trusted location · ${esc(locs.join(", "))}</div>` : "";
-    }
-  } else {
-    const hosters = [...new Set(a.ips.map(hostedAt).filter(x => x && x !== "unknown"))];
-    detail = hosters.length ? `<div class="bk">${hosters.join(" · ")}</div>` : "";
-  }
-  return `<span class="pill own-${own}">${label}</span>${detail}`;
+  return `<span class="pill own-${own}">${label}</span>`;
 }
 function typeCell(a) {
   const seen = new Map();
@@ -1426,6 +1446,119 @@ function renderUnresolved() {
   updateFilterStatus(shown, "name");
   return `<table><thead><tr><th>Name</th><th>CNAME target</th><th>Status</th><th>Found via</th></tr></thead><tbody>${body}</tbody></table>`;
 }
+// Toggle an asset's click-to-expand detail panel. Ignore clicks that land on an
+// interactive child (link, button, the IP <details>, the ⓘ note) so those keep working.
+function toggleAsset(tr, ev) {
+  if (ev && ev.target.closest("a, button, summary, input, .info, .ipx")) return;
+  const key = tr.getAttribute("data-k");
+  const detail = tr.parentNode.querySelector(`tr.detailrow[data-dk="${CSS.escape(key)}"]`);
+  const open = tr.classList.toggle("open");
+  if (detail) detail.classList.toggle("hidden", !open);
+  // getAttribute already returns the decoded key, so store it as-is; the state
+  // then survives a re-render (filter, search, tab switch).
+  if (open) OPEN_ASSETS.add(key); else OPEN_ASSETS.delete(key);
+}
+
+// Severity → chip class. Defender gives Critical/High/Medium/Low; anything else is unknown.
+function sevClass(s) {
+  const k = String(s || "").toLowerCase();
+  return ["critical", "high", "medium", "low"].includes(k) ? `sev-${k}` : "sev-unknown";
+}
+
+// The click-to-expand detail panel for one asset. Honest: every section is shown
+// only when it has real data; nothing is inferred. CVEs are listed explicitly
+// (Defender TVM with software/version/severity, plus the external Shodan IDs).
+function assetDetail(a) {
+  const uq = fn => [...new Set(a.ips.map(fn).filter(Boolean))];
+  const kvrow = (dt, dd) => dd ? `<dt>${esc(dt)}</dt><dd>${dd}</dd>` : "";
+  const secs = [];
+
+  // ── Known CVEs ──────────────────────────────────────────────────────────
+  const mdeV = [], seen = new Set();
+  a.ips.forEach(r => (r.mde_vulns || []).forEach(v => {
+    const k = `${v.cve}|${v.software}|${v.version}`;
+    if (v.cve && !seen.has(k)) { seen.add(k); mdeV.push(v); }
+  }));
+  const extV = [...new Set(a.ips.flatMap(r => r.vulns || []))];
+  const mdeCves = new Set(mdeV.map(v => v.cve));
+  const extOnly = extV.filter(c => !mdeCves.has(c));
+  if (mdeV.length || extOnly.length) {
+    const items = [];
+    mdeV.forEach(v => items.push(`<div class="cveitem"><span class="cid">${esc(v.cve)}</span>`
+      + `<span class="csw">${esc([v.software, v.version].filter(Boolean).join(" "))}</span>`
+      + (v.severity ? `<span class="sevchip ${sevClass(v.severity)}">${esc(v.severity)}</span>` : "")
+      + `<span class="cvesrc" title="Microsoft Defender vulnerability management">Defender</span></div>`));
+    extOnly.forEach(c => items.push(`<div class="cveitem"><span class="cid">${esc(c)}</span>`
+      + `<span class="csw"></span>`
+      + `<span class="cvesrc" title="Shodan InternetDB — external view">Shodan</span></div>`));
+    secs.push(`<div class="dsec"><h4>Known CVEs (${mdeV.length + extOnly.length})</h4><div class="cvelist">${items.join("")}</div></div>`);
+  } else {
+    const hasSw = a.ips.some(r => (r.software || []).length || (r.mde_software || []).length);
+    const line = hasSw
+      ? `<span class="dmuted">No known CVEs matched on the detected versions.</span>`
+      : `<span class="dnote">Version unknown — can't rule out CVEs.</span>`;
+    secs.push(`<div class="dsec"><h4>Known CVEs</h4>${line}</div>`);
+  }
+
+  // ── Ownership & subscription ────────────────────────────────────────────
+  const subs = uq(r => r.azure_subscription_name);
+  const owners = uq(r => r.azure_owner_tag);
+  const rgs = uq(r => r.azure_resource_group);
+  const vms = uq(r => r.azure_vm_name);
+  const oses = uq(r => r.azure_os_type);
+  const attached = uq(r => r.azure_attached_to);
+  const locs = uq(r => r.named_location);
+  let orows = kvrow("Subscription", subs.map(esc).join(", "))
+    + kvrow("Owner tag", owners.map(esc).join(", "))
+    + kvrow("Resource group", rgs.map(esc).join(", "))
+    + kvrow("VM", vms.map(esc).join(", "))
+    + kvrow("Image OS", oses.map(esc).join(", "))
+    + kvrow("Attached to", attached.map(esc).join(", "))
+    + kvrow("Named location", locs.map(esc).join(", "));
+  if (orows) secs.push(`<div class="dsec"><h4>Ownership &amp; subscription</h4><dl class="kv">${orows}</dl></div>`);
+
+  // ── Coverage (Defender for Endpoint) ────────────────────────────────────
+  const dev = uq(r => r.mde_device);
+  const devId = uq(r => r.mde_device_id);
+  const devType = uq(r => r.mde_device_type);
+  const mos = uq(r => r.mde_os);
+  const inet = a.ips.some(r => r.mde_internet_facing);
+  const reasons = uq(r => r.mde_reason);
+  let crows = kvrow("Device", dev.map(esc).join(", "))
+    + kvrow("Device ID", devId.map(esc).join(", "))
+    + kvrow("Device type", devType.map(esc).join(", "))
+    + kvrow("OS", mos.map(esc).join(", "))
+    + kvrow("Internet-facing", inet ? "Yes (Defender)" : "")
+    + kvrow("Status note", reasons.map(esc).join(" · "));
+  if (crows) secs.push(`<div class="dsec"><h4>Coverage</h4><dl class="kv">${crows}</dl></div>`);
+
+  // ── Hosting ─────────────────────────────────────────────────────────────
+  const prov = [...new Set(a.ips.map(hostedAt).filter(x => x && x !== "unknown"))];
+  const geo = uq(r => [r.city, r.country].filter(Boolean).join(", "));
+  const asn = uq(r => r.asn);
+  const ports = [...new Set(a.ips.flatMap(r => r.ports || []))].sort((x, y) => x - y);
+  let hrows = kvrow("Provider", prov.map(esc).join(" · "))
+    + kvrow("Network", asn.map(esc).join(", "))
+    + kvrow("Location", geo.map(esc).join(" · "))
+    + kvrow("DNS operator", esc(a.dns || ""))
+    + kvrow("Open ports", ports.length ? ports.join(", ") : "");
+  if (hrows) secs.push(`<div class="dsec"><h4>Hosting</h4><dl class="kv">${hrows}</dl></div>`);
+
+  // ── Per-IP (only when the asset has more than one) ──────────────────────
+  if (a.ips.length > 1) {
+    const rows = a.ips.map(r => `<dt><code>${esc(r.ip)}</code></dt><dd>${esc(r.ownership_label || r.ownership)}`
+      + ` · ${esc(r.asset_type_label || r.asset_type)}`
+      + (hostedAt(r) && hostedAt(r) !== "unknown" ? ` · ${esc(hostedAt(r))}` : "") + `</dd>`).join("");
+    secs.push(`<div class="dsec"><h4>IP addresses (${a.ips.length})</h4><dl class="kv">${rows}</dl></div>`);
+  }
+
+  // ── Notes ───────────────────────────────────────────────────────────────
+  const notes = [...new Set(a.ips.flatMap(r => r.notes || []))];
+  if (notes.length) secs.push(`<div class="dsec"><h4>Notes</h4><span class="dmuted">${notes.map(esc).join("<br>")}</span></div>`);
+
+  return `<div class="dx-detail">${secs.join("")}</div>`;
+}
+
 function renderTable() {
   if (TAB === "unresolved") {
     document.getElementById("result").innerHTML = tabBar() + renderUnresolved();
@@ -1460,10 +1593,15 @@ function renderTable() {
     shown++;
     const notes = [...new Set(a.ips.flatMap(r => r.notes || []))].join(" · ");
     const info = notes ? ` <span class="info" title="${notes.replace(/"/g, "&quot;")}">ⓘ</span>` : "";
-    const host = pill + (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info + shodanHostLine(a);
-    rows.push(`<tr><td>${host}</td><td>${ipCell(a)}</td>
+    const key = esc(assetKey(a));
+    const isOpen = OPEN_ASSETS.has(assetKey(a));
+    const host = `<span class="caret">▸</span>` + pill +
+      (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info + shodanHostLine(a);
+    rows.push(`<tr class="ar${isOpen ? " open" : ""}" data-k="${key}" onclick="toggleAsset(this,event)">
+      <td>${host}</td><td>${ipCell(a)}</td>
       <td>${ownershipCell(a)}</td><td>${typeCell(a)}</td><td>${dnsCell(a)}</td>
-      <td>${mdeCell(a)}</td><td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);
+      <td>${mdeCell(a)}</td><td class="sw-cell">${assetSoftwareCell(a)}</td></tr>
+      <tr class="detailrow${isOpen ? "" : " hidden"}" data-dk="${key}"><td colspan="7">${assetDetail(a)}</td></tr>`);
   });
   const body = rows.length ? rows.join("") : '<tr><td colspan="7" class="empty">No assets match.</td></tr>';
   document.getElementById("result").innerHTML = tabBar() + invFilterBar() + `<table><thead><tr>
