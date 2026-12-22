@@ -331,20 +331,20 @@
           <input type="file" accept=".csv,text/csv" id="defender-sw-file" />
           <button class="ghost sm" onclick="copySnip('mde_software_kql')">⧉ Copy KQL</button>
           <button class="ghost sm" onclick="toggleSnip('mde_software_kql')">Show KQL</button>
-          <span class="opt">software inventory — optional</span>
+          <span class="opt">software inventory — pulled live, or paste</span>
         </div>
         <pre class="snip hidden" id="snip-mde_software_kql"></pre>
-        <p class="note">Installed software per device (needs Defender Vulnerability Management) — shown against monitored IPs.</p>
+        <p class="note">Installed software per device (needs Defender Vulnerability Management) — shown against monitored IPs. <b>Pull live</b> fetches this over advanced hunting when you sign in; paste a CSV only if you're not signed in or that licence is missing.</p>
         <textarea id="defender-sw-csv" placeholder="…or paste the software-inventory CSV here"></textarea>
         <div class="state" id="state-defender-sw"></div>
         <div class="row" style="margin-top:10px">
           <input type="file" accept=".csv,text/csv" id="defender-vuln-file" />
           <button class="ghost sm" onclick="copySnip('mde_vuln_kql')">⧉ Copy KQL</button>
           <button class="ghost sm" onclick="toggleSnip('mde_vuln_kql')">Show KQL</button>
-          <span class="opt">known CVEs — optional</span>
+          <span class="opt">known CVEs — pulled live, or paste</span>
         </div>
         <pre class="snip hidden" id="snip-mde_vuln_kql"></pre>
-        <p class="note">Defender-asserted CVEs per device (<code>DeviceTvmSoftwareVulnerabilities</code>) — shown against monitored IPs, separate from the external Shodan view.</p>
+        <p class="note">Defender-asserted CVEs per device (<code>DeviceTvmSoftwareVulnerabilities</code>) — shown against monitored IPs, separate from the external Shodan view. <b>Pull live</b> fetches these over advanced hunting when you sign in (needs Defender Vulnerability Management); paste a CSV otherwise.</p>
         <textarea id="defender-vuln-csv" placeholder="…or paste the vulnerabilities CSV here"></textarea>
         <div class="state" id="state-defender-vuln"></div>
       </div>
@@ -406,7 +406,8 @@
       <ul>
         <li>Single-tenant app registration, delegated flow. Sign in as a user with <b>Global Reader</b>.
           Register <code>http://127.0.0.1:5057/auth/callback</code> as a redirect URI.</li>
-        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations + Defender hunting.
+        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations, plus the
+          Defender internet-facing devices, software inventory and known CVEs, all pulled live via advanced hunting.
           For the domain picker, add <code>Domain.Read.All</code> and <b>grant admin consent</b> on the app
           registration (optional — import mode takes a pasted domain list instead).</li>
         <li>Azure Service Management: <code>user_impersonation</code> — Resource Graph public IPs.</li>
