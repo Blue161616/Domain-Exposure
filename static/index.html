@@ -4,29 +4,42 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Domain Exposure</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
   :root {
-    --bg: #0a0e16; --panel: #121826; --panel2: #0e1420; --border: #222c3c; --text: #e6edf3;
-    --muted: #8b95a5; --accent: #3b82f6; --ink: #0a0e16;
-    --b-om: #22c55e; --b-ou: #eab308; --b-tp: #3b82f6;
+    /* Stealth4 theme */
+    --bg: #050D22; --panel: #0C1E45; --panel2: #0A1C42; --border: #1C3766; --text: #EAF2FF;
+    --muted: #93ACD3; --accent: #3FA9FF; --accent-2: #8FE3FF; --ink: #050D22;
+    --b-om: #22c55e; --b-ou: #eab308; --b-tp: #3FA9FF;
     --b-ex: #64748b; --b-un: #ef4444; --b-nr: #8b5cf6;
   }
   * { box-sizing: border-box; }
   body { margin: 0; color: var(--text); min-height: 100vh;
     background:
-      radial-gradient(1100px 460px at 50% -160px, rgba(59,130,246,.18), rgba(10,14,22,0) 70%),
-      linear-gradient(180deg, #0b1020 0%, var(--bg) 100%);
+      radial-gradient(1200px 560px at 50% -140px, rgba(63,169,255,.18), rgba(5,13,34,0) 65%),
+      linear-gradient(180deg, #0A1C42 0%, var(--bg) 55%);
     background-attachment: fixed;
-    font: 14px/1.5 -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
+    font: 14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(rgba(63,127,208,.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(63,127,208,.05) 1px, transparent 1px);
+    background-size: 40px 40px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 0%, #000 35%, transparent 80%);
+    mask-image: radial-gradient(ellipse at 50% 0%, #000 35%, transparent 80%); }
+  header, main { position: relative; z-index: 1; }
   a { color: var(--accent); }
   header { display: flex; align-items: center; gap: 16px; padding: 18px 28px;
     border-bottom: 1px solid var(--border);
     background: linear-gradient(180deg, rgba(20,28,46,.6), rgba(13,18,30,.2)); }
-  header .brand { display: flex; align-items: center; gap: 13px; }
-  header .logo { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center;
-    justify-content: center; color: #fff; flex: 0 0 auto;
-    background: linear-gradient(145deg, #3b82f6, #6366f1); box-shadow: 0 4px 14px rgba(59,130,246,.35); }
-  header .logo svg { width: 24px; height: 24px; }
+  header .brand { display: flex; align-items: center; gap: 14px; }
+  header .logo { width: 46px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+  header .logo svg { width: 46px; height: auto; }
+  header .brandmark { font: 600 11px/1 "IBM Plex Sans", system-ui, sans-serif; letter-spacing: .14em;
+    color: var(--muted); margin-bottom: 3px; }
+  header .brandmark b { font-weight: 600; color: var(--accent); }
   header h1 { font-size: 20px; margin: 0; letter-spacing: .2px; font-weight: 700; }
   header .sub { color: var(--muted); font-size: 12px; }
   header .spacer { flex: 1; }
@@ -38,7 +51,7 @@
     color: var(--text); padding: 10px 14px; border-radius: 9px; font-size: 14px; cursor: pointer; }
   button { background: var(--accent); color: #fff; border: 0; padding: 9px 15px;
     border-radius: 9px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; }
-  #scan { background: linear-gradient(145deg, #3b82f6, #2563eb); box-shadow: 0 3px 10px rgba(59,130,246,.3); }
+  #scan { background: linear-gradient(135deg, #4FB8FF, #1557E0); box-shadow: 0 3px 10px rgba(63,169,255,.35); }
   button.ghost { background: rgba(255,255,255,.03); color: var(--text); border: 1px solid var(--border); }
   button.ghost:hover { border-color: #3a4458; }
   button.sm { padding: 5px 10px; font-size: 12px; font-weight: 500; }
@@ -108,7 +121,7 @@
   .xt .num.s-conf { color: #f87171; } .xt .num.s-pat { color: #4ade80; }
   .xt .num.neu { color: var(--text); } .xt .num.nil { color: var(--muted); font-weight: 400; }
   .xt .exp { font-size: 11px; font-weight: 600; color: #fca5a5; margin-left: 6px; }
-  .xt td.on, .xt th.on { background: rgba(59,130,246,.14); }
+  .xt td.on, .xt th.on { background: rgba(63,169,255,.16); }
   .xt .foot { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 10px 16px; font-size: 12.5px; color: var(--muted); }
   .xt .foot .warn { color: #fbbf24; flex: 1 1 420px; line-height: 1.45; }
   .xt .foot button { color: #7db0ff; display: inline; }
@@ -250,8 +263,18 @@
 <div id="progress" class="progress hidden"><div class="bar"></div></div>
 <header>
   <div class="brand">
-    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+    <div class="logo"><svg viewBox="0 20 200 120" aria-hidden="true">
+      <defs>
+        <linearGradient id="w1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8FE3FF"/><stop offset="1" stop-color="#2F8BFF"/></linearGradient>
+        <linearGradient id="w2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4FB8FF"/><stop offset="1" stop-color="#1557E0"/></linearGradient>
+        <linearGradient id="w3" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E6EF0"/><stop offset="1" stop-color="#0B2F9E"/></linearGradient>
+        <linearGradient id="w4" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1449C8"/><stop offset="1" stop-color="#071C63"/></linearGradient>
+      </defs>
+      <path d="M100 30 L2 106 L40 124 L66 110 Z" fill="url(#w1)"/><path d="M100 30 L66 110 L100 132 Z" fill="url(#w2)"/>
+      <path d="M100 30 L100 132 L134 110 Z" fill="url(#w3)"/><path d="M100 30 L134 110 L160 124 L198 106 Z" fill="url(#w4)"/>
+    </svg></div>
     <div>
+      <div class="brandmark">STEALTH<b>4</b></div>
       <h1>Domain Exposure</h1>
       <div class="sub" id="subtitle">Map your external footprint to what you own and watch.</div>
     </div>
