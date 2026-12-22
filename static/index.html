@@ -147,10 +147,17 @@
   @keyframes hud-pulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 70% { box-shadow: 0 0 0 6px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
   .xt thead .big { text-shadow: 0 0 18px rgba(63,169,255,.5); }
   .xt .sub.mono { font-family: var(--mono); font-size: 11px; letter-spacing: -.01em; }
-  /* Verdict heatmap: cells tint by state; unknown stays neutral (never green). */
-  .xt td.sev-conf { background: rgba(248,81,73,.09); }
-  .xt td.sev-need { background: rgba(251,191,36,.08); }
-  .xt td.sev-pat  { background: rgba(74,222,128,.07); }
+  /* Verdict heatmap: each cell carries a diagonal heat wash keyed to its state
+     and scaled by count (--heat 1..3). Unknown stays neutral (never green). */
+  .xt td.sev-conf, .xt td.sev-need, .xt td.sev-cve, .xt td.sev-pat { transition: background .45s ease; }
+  .xt td.sev-conf { background: linear-gradient(135deg,
+    rgba(248,81,73, calc(.10 + (var(--heat,1) - 1) * .06)) 0%, rgba(248,81,73,.035) 62%, transparent 100%); }
+  .xt td.sev-need { background: linear-gradient(135deg,
+    rgba(251,191,36, calc(.09 + (var(--heat,1) - 1) * .05)) 0%, rgba(251,191,36,.03) 62%, transparent 100%); }
+  .xt td.sev-cve  { background: linear-gradient(135deg,
+    rgba(251,191,36, calc(.085 + (var(--heat,1) - 1) * .05)) 0%, rgba(251,191,36,.025) 62%, transparent 100%); }
+  .xt td.sev-pat  { background: linear-gradient(135deg,
+    rgba(74,222,128, calc(.08 + (var(--heat,1) - 1) * .04)) 0%, rgba(74,222,128,.025) 62%, transparent 100%); }
   /* Severity rail: left edge of each threat row, keyed to its worst current verdict. */
   .xt tr[data-sev] > th:first-child::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
   .xt tr[data-sev] > th:first-child { position: relative; }
@@ -770,9 +777,13 @@ function renderThreatTiles(assets) {
     ? `<button class="num neu" onclick="pickCell('${g.own}','${g.mde}','','',false,true)">${g.seen} of ${g.total}</button>`
     : `<span class="num nil">${g.seen} of ${g.total}</span>`}</td>`).join("");
   const cveOn = g => INVF.cve && !THREATFILTER && !INVF.threat && INVF.own === g.own && INVF.mde === g.mde;
-  const cves = m.groups.map(g => `<td${cveOn(g) ? ' class="on"' : ""}>${g.cves
-    ? `<button class="num" onclick="pickCell('${g.own}','${g.mde}','','',true)">${g.cves} asset${g.cves === 1 ? "" : "s"}</button>`
-    : `<span class="num nil">None seen</span>`}</td>`).join("");
+  const cves = m.groups.map(g => {
+    const cls = [cveOn(g) ? "on" : "", g.cves ? "sev-cve" : ""].filter(Boolean).join(" ");
+    const stl = g.cves ? ` style="--heat:${Math.min(g.cves, 3)}"` : "";
+    return `<td${cls ? ` class="${cls}"` : ""}${stl}>${g.cves
+      ? `<button class="num" onclick="pickCell('${g.own}','${g.mde}','','',true)">${g.cves} asset${g.cves === 1 ? "" : "s"}</button>`
+      : `<span class="num nil">None seen</span>`}</td>`;
+  }).join("");
   // Row rail = worst current verdict across the columns (honest: patched stays green even if exploited).
   const rsev = p => {
     let c = 0, n = 0, pa = 0;
@@ -784,8 +795,10 @@ function renderThreatTiles(assets) {
       const t = g.threats[p.id];
       const body = seg(g, p.id, "confirmed", "s-conf", "confirmed") + seg(g, p.id, "needs_checking", "s-need", "to check") + seg(g, p.id, "patched", "s-pat", "patched");
       const csev = t.confirmed ? "sev-conf" : t.needs_checking ? "sev-need" : t.patched ? "sev-pat" : "";
+      const heat = t.confirmed || t.needs_checking || t.patched || 0;  // count of the dominant verdict
       const cls = [same(g, p.id) ? "on" : "", csev].filter(Boolean).join(" ");
-      return `<td${cls ? ` class="${cls}"` : ""}>${body || '<span class="num nil">None seen</span>'}${t.unknown ? `<span class="sub mono">${t.unknown} unknown</span>` : ""}</td>`;
+      const stl = csev ? ` style="--heat:${Math.min(heat, 3)}"` : "";
+      return `<td${cls ? ` class="${cls}"` : ""}${stl}>${body || '<span class="num nil">None seen</span>'}${t.unknown ? `<span class="sub mono">${t.unknown} unknown</span>` : ""}</td>`;
     }).join("")}</tr>`).join("");
   // A source that failed is never tucked away: the chips stay open until all are ok.
   const failed = RUN.sources.some(x => x.status !== "ok");
