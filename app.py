@@ -16,13 +16,13 @@ from flask import (
     redirect,
     request,
     send_from_directory,
-    session,
 )
 
 from domainexp import auth
-from domainexp.config import load_config
+from domainexp.config import ARM_SCOPE, load_config
 from domainexp.imports import SNIPPETS
 from domainexp.pipeline import Tokens, run_scan
+from domainexp.sources.domains import fetch_verified_domains
 
 try:
     import msal  # type: ignore
@@ -39,28 +39,24 @@ app.secret_key = CONFIG.secret_key
 _RUNS: dict = {}
 
 
-# ── token cache (per session) ─────────────────────────────────────────────
+# ── delegated auth state (server-side) ────────────────────────────────────
+# Kept in process memory, not in the session cookie: the MSAL token cache
+# (access + refresh + id tokens) is far larger than the browser's 4 KB cookie
+# limit, so a cookie-backed cache is silently dropped and sign-in never sticks.
+# This is a local, single-user tool bound to 127.0.0.1, so one in-memory cache
+# is appropriate — and tokens never touch disk.
 
-def _load_cache():
-    cache = msal.SerializableTokenCache() if msal else None
-    blob = session.get("token_cache")
-    if cache is not None and blob:
-        cache.deserialize(blob)
-    return cache
-
-
-def _save_cache(cache) -> None:
-    if cache is not None and cache.has_state_changed:
-        session["token_cache"] = cache.serialize()
+_TOKEN_CACHE = msal.SerializableTokenCache() if msal else None
+_LIVE = {"client_id": "", "tenant_id": ""}
+_FLOWS: dict = {}  # auth-code flow keyed by its state, for the callback
 
 
-def _session_config():
-    """Config with client/tenant overridden by what the UI supplied (falling
-    back to the environment), so no env vars are required to sign in."""
+def _cfg():
+    """Config with client/tenant from the UI (falling back to the environment)."""
     return replace(
         CONFIG,
-        client_id=session.get("client_id") or CONFIG.client_id,
-        tenant_id=session.get("tenant_id") or CONFIG.tenant_id,
+        client_id=_LIVE["client_id"] or CONFIG.client_id,
+        tenant_id=_LIVE["tenant_id"] or CONFIG.tenant_id,
     )
 
 
@@ -80,9 +76,14 @@ def static_files(path):
 
 @app.route("/api/me")
 def api_me():
-    cfg = _session_config()
-    cache = _load_cache()
-    account = auth.signed_in_account(cfg, cache) if cfg.configured else None
+    cfg = _cfg()
+    account = None
+    error = ""
+    if cfg.configured:
+        try:
+            account = auth.signed_in_account(cfg, _TOKEN_CACHE)
+        except Exception as exc:  # bad tenant / authority unreachable — don't 500
+            error = str(exc).split(".")[0]
     return jsonify(
         {
             "configured": cfg.configured,
@@ -90,45 +91,67 @@ def api_me():
             "account": account.get("username") if account else "",
             "client_id": cfg.client_id,
             "tenant_id": cfg.tenant_id,
+            "error": error,
         }
     )
 
 
+@app.route("/api/domains")
+def api_domains():
+    """When signed in, the tenant's verified custom domains (for the picker)."""
+    cfg = _cfg()
+    token = None
+    if cfg.configured:
+        try:
+            token, _ = auth.domain_token(cfg, _TOKEN_CACHE)
+        except Exception:
+            token = None
+    domains, res = fetch_verified_domains(token)
+    return jsonify({"domains": domains, "status": res.status.value, "reason": res.reason or ""})
+
+
 @app.route("/auth/login")
 def auth_login():
-    cid = (request.args.get("client_id") or "").strip()
-    tid = (request.args.get("tenant") or "").strip()
-    if cid:
-        session["client_id"] = cid
-    if tid:
-        session["tenant_id"] = tid
-    cfg = _session_config()
+    _LIVE["client_id"] = (request.args.get("client_id") or "").strip() or _LIVE["client_id"]
+    _LIVE["tenant_id"] = (request.args.get("tenant") or "").strip()
+    cfg = _cfg()
     if not cfg.configured:
         return "A Client ID is required — enter it in the live panel or set DOMAINEXP_CLIENT_ID.", 400
-    flow = auth.build_auth_code_flow(cfg)
-    session["auth_flow"] = flow
+    # Azure Resource Manager is a separate token audience — consent to it in its
+    # own sign-in (?azure=1), otherwise the default Graph scopes are requested.
+    scopes = [ARM_SCOPE] if request.args.get("azure") else None
+    try:
+        flow = auth.build_auth_code_flow(cfg, scopes=scopes)
+    except Exception as exc:
+        msg = str(exc)
+        if "90002" in msg or "Unable to get authority" in msg:
+            return ("Tenant not found — check the Tenant ID, or leave it blank to use the "
+                    "app registration's home tenant."), 400
+        return f"Sign-in setup failed: {msg}", 400
+    _FLOWS[flow["state"]] = flow
     return redirect(flow["auth_uri"])
 
 
 @app.route("/auth/callback")
 def auth_callback():
-    cfg = _session_config()
-    cache = _load_cache()
-    flow = session.get("auth_flow", {})
+    cfg = _cfg()
+    flow = _FLOWS.pop(request.args.get("state", ""), {})
     try:
-        result = auth.complete_auth_code_flow(cfg, cache, flow, request.args)
+        result = auth.complete_auth_code_flow(cfg, _TOKEN_CACHE, flow, request.args)
     except Exception as exc:
         return f"Sign-in failed: {exc}", 400
     if "error" in result:
         return f"Sign-in failed: {result.get('error_description', result['error'])}", 400
-    _save_cache(cache)
-    session.pop("auth_flow", None)
     return redirect("/")
 
 
 @app.route("/auth/logout")
 def auth_logout():
-    session.clear()
+    global _TOKEN_CACHE
+    _TOKEN_CACHE = msal.SerializableTokenCache() if msal else None
+    _LIVE["client_id"] = ""
+    _LIVE["tenant_id"] = ""
+    _FLOWS.clear()
     return redirect("/")
 
 
@@ -153,13 +176,11 @@ def api_scan():
         imports = None
 
     tokens = Tokens()
-    cfg = _session_config()
+    cfg = _cfg()
     if url.lower() != "demo" and not imports and cfg.configured:
-        cache = _load_cache()
-        g, _ = auth.graph_token(cfg, cache)
-        a, _ = auth.arm_token(cfg, cache)
+        g, _ = auth.graph_token(cfg, _TOKEN_CACHE)
+        a, _ = auth.arm_token(cfg, _TOKEN_CACHE)
         tokens = Tokens(graph=g, arm=a)
-        _save_cache(cache)
 
     run = run_scan(url, CONFIG, tokens, imports=imports)
     _RUNS[run.id] = run

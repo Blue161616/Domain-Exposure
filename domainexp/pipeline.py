@@ -18,6 +18,7 @@ from .discovery.apex import (
 )
 from .discovery.resolve import resolve_host
 from .discovery.subfinder import run_subfinder
+from .geo import geolocate
 from .imports import parse_azure, parse_defender, parse_entra
 from .model import HostRecord, Run, SourceResult, SourceStatus
 from .sources.azure_ips import fetch_azure_public_ips
@@ -97,6 +98,22 @@ def _fetch_sources(config, tokens: Tokens):
     return azure_map, mde_map, nl_ranges, [az_res, mde_res, nl_res]
 
 
+def _attach_geo(ip_records: dict) -> None:
+    """Best-effort: place located IPs on the map. Never raises."""
+    try:
+        geo = geolocate(list(ip_records))
+    except Exception:  # pragma: no cover - defensive
+        return
+    for ip, rec in ip_records.items():
+        g = geo.get(ip)
+        if g:
+            rec.lat = g.get("lat")
+            rec.lon = g.get("lon")
+            rec.country = g.get("country", "")
+            rec.city = g.get("city", "")
+            rec.geo_org = g.get("org", "")
+
+
 def _sources_from_imports(imports: dict):
     mde_map, mde_res = parse_defender(imports.get("defender", ""))
     azure_map, az_res = parse_azure(imports.get("azure", ""))
@@ -119,6 +136,7 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         trusted_nets = build_trusted_networks(nl_ranges)
         for ip in sorted(all_ips):
             run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+        _attach_geo(run.ip_records)
         run.status = "done"
     except Exception as exc:  # pragma: no cover - defensive
         run.status = "error"
@@ -158,6 +176,17 @@ def demo_run() -> Run:
         all_ips.update(ips)
     for ip in sorted(all_ips):
         run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+
+    demo_geo = {
+        "20.50.1.10": (52.37, 4.90, "Netherlands", "Amsterdam"),
+        "20.50.1.20": (52.09, 5.12, "Netherlands", "Utrecht"),
+        "198.51.100.10": (53.22, 6.57, "Netherlands", "Groningen"),
+        "104.16.5.5": (37.77, -122.42, "United States", "San Francisco"),
+        "203.0.113.99": (1.29, 103.85, "Singapore", "Singapore"),
+    }
+    for ip, rec in run.ip_records.items():
+        if ip in demo_geo:
+            rec.lat, rec.lon, rec.country, rec.city = demo_geo[ip]
 
     run.sources = [
         SourceResult("azure_public_ips", SourceStatus.OK, count=len(azure_map)),

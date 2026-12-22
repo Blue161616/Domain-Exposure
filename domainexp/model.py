@@ -59,9 +59,16 @@ class IpRecord:
     azure_subscription: str = ""
     mde_device: str = ""  # device DNS name if an MDE internet-facing device sits here
     mde_onboarding: str = ""
+    mde_os: str = ""  # OS from Defender (passive — only for monitored devices)
     named_location: str = ""  # trusted named-location display name
     asn_provider: str = ""  # known hoster/CDN name, if classified
     is_cdn: bool = False
+    # geolocation (best-effort, for the map)
+    lat: float | None = None
+    lon: float | None = None
+    country: str = ""
+    city: str = ""
+    geo_org: str = ""
     bucket: Bucket = Bucket.UNATTRIBUTED
     notes: list[str] = field(default_factory=list)
 

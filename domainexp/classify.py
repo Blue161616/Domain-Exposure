@@ -58,6 +58,7 @@ def attribute_ip(
     if mde:
         rec.mde_device = mde.get("device", "") or mde.get("computerDnsName", "") or "device"
         rec.mde_onboarding = mde.get("onboarding", "") or mde.get("onboardingStatus", "")
+        rec.mde_os = mde.get("os", "") or mde.get("osplatform", "")
 
     named = _in_trusted(ip, trusted_nets)
     if named:

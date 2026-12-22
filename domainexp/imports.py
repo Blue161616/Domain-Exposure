@@ -24,6 +24,7 @@ MDE_KQL = """DeviceInfo
 | summarize arg_max(Timestamp, *) by DeviceId
 | extend AF = parse_json(AdditionalFields)
 | project DeviceName, DeviceId, OnboardingStatus, IsInternetFacing, PublicIP,
+          OSPlatform, OSVersion,
           PublicScannedIp = tostring(AF.InternetFacingPublicScannedIp)"""
 
 AZURE_PS = (
@@ -109,9 +110,17 @@ def parse_defender(text: str):
         device = _first(row, "devicename", "name") or "device"
         onboarding = _first(row, "onboardingstatus")
         facing = _first(row, "isinternetfacing").lower() in ("true", "1", "yes")
+        os_plat = _first(row, "osplatform", "os")
+        os_ver = _first(row, "osversion")
+        os_str = (f"{os_plat} {os_ver}".strip()) if os_plat else ""
         for ip in {_first(row, "publicip"), _first(row, "publicscannedip")}:
             if ip and _looks_like_ip(ip):
-                out[ip] = {"device": device, "onboarding": onboarding, "internet_facing": facing}
+                out[ip] = {
+                    "device": device,
+                    "onboarding": onboarding,
+                    "internet_facing": facing,
+                    "os": os_str,
+                }
     return out, SourceResult(name, SourceStatus.OK, count=len(out))
 
 

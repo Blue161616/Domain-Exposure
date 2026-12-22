@@ -23,8 +23,9 @@
   .auth { font-size: 12px; color: var(--muted); text-align: right; max-width: 360px; }
   main { padding: 24px; max-width: 1200px; margin: 0 auto; }
   .scanbar { display: flex; gap: 8px; margin-bottom: 16px; }
-  .scanbar input { flex: 1; background: var(--panel); border: 1px solid var(--border);
+  .scanbar input, .scanbar select { flex: 1; background: var(--panel); border: 1px solid var(--border);
     color: var(--text); padding: 10px 12px; border-radius: 6px; font-size: 14px; }
+  .scanbar select { cursor: pointer; }
   button { background: var(--accent); color: var(--ink); border: 0; padding: 10px 16px;
     border-radius: 6px; font-weight: 600; cursor: pointer; }
   button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
@@ -95,6 +96,14 @@
     border-radius: 6px; padding: 8px 10px; font-size: 13px; min-width: 330px;
     font-family: ui-monospace, Menlo, Consolas, monospace; }
   .live-fields input#live-tenant { min-width: 230px; }
+  #mapwrap { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 18px; }
+  .maphdr { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  #map { position: relative; width: 100%; }
+  #map svg { display: block; width: 100%; max-width: 560px; height: auto; margin: 0 auto; }
+  .maptip { position: absolute; pointer-events: none; opacity: 0; background: #010409; border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font-size: 11px; color: var(--text); z-index: 5; transition: opacity .1s; white-space: nowrap; }
+  .maplegend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .maplegend .d { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
 </style>
 </head>
 <body>
@@ -109,12 +118,16 @@
 </header>
 <main>
   <div class="scanbar">
-    <input id="url" placeholder="https://example.com  (or a domain, or 'demo')" />
+    <select id="url" title="Pick a domain discovered from your tenant">
+      <option value="" disabled selected>Load exports or sign in to pick a domain…</option>
+    </select>
     <button id="scan">Scan</button>
     <button id="demo" class="ghost">Demo</button>
     <button id="export" class="ghost" disabled>Export JSON</button>
+    <button id="toggle-setup" class="ghost hidden" onclick="toggleSetup()">⚙ Setup</button>
   </div>
 
+  <div id="setup">
   <div class="tabs">
     <div class="tab on" data-mode="import" onclick="setMode('import')">Import the exports</div>
     <div class="tab" data-mode="live" onclick="setMode('live')">Pull live with an app registration</div>
@@ -124,6 +137,14 @@
 
   <!-- IMPORT MODE -->
   <div id="mode-import">
+    <div class="panel" style="margin-bottom:14px">
+      <h3>Your public domains</h3>
+      <p>Paste your verified domains — one per line (or the <code>Id</code> column from
+        <code>Get-MgDomain</code>). The scan box becomes a picker of these;
+        <code>*.onmicrosoft.com</code> and Microsoft-owned domains are left out.</p>
+      <textarea id="domains-txt" placeholder="blue16.nl&#10;example.com" style="min-height:56px"></textarea>
+      <div class="state" id="state-domains"></div>
+    </div>
     <div class="panels">
       <div class="panel">
         <h3><span class="n">1</span>Defender device export</h3>
@@ -197,23 +218,37 @@
                  spellcheck="false" autocomplete="off" />
         </label>
         <button id="live-signin" onclick="signIn()">Sign in and pull live</button>
+        <button class="ghost" id="live-azure" onclick="connectAzure()"
+                title="Azure Resource Manager is a separate token audience — consent to it once">Connect Azure (Reader)</button>
       </div>
       <div class="state" id="live-auth" style="margin-top:12px">…</div>
       <ul>
         <li>Single-tenant app registration, delegated flow. Sign in as a user with <b>Global Reader</b>.
           Register <code>http://127.0.0.1:5057/auth/callback</code> as a redirect URI.</li>
-        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations + Defender hunting.</li>
+        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations + Defender hunting.
+          For the domain picker, add <code>Domain.Read.All</code> and <b>grant admin consent</b> on the app
+          registration (optional — import mode takes a pasted domain list instead).</li>
         <li>Azure Service Management: <code>user_impersonation</code> — Resource Graph public IPs.</li>
-        <li><b>Azure needs more than Global Reader:</b> the signed-in user also needs Azure RBAC <b>Reader</b>
-          on the subscriptions, or the Azure source reports <i>not authorised</i>.</li>
+        <li><b>Azure is a separate consent:</b> after signing in, click <b>Connect Azure</b> once — ARM is a
+          different token audience from Graph. The signed-in user also needs Azure RBAC <b>Reader</b> on the
+          subscriptions, or the Azure source reports <i>not authorised</i>.</li>
       </ul>
     </div>
   </div>
 
+  </div><!-- /setup -->
+
   <div class="tiles" id="tiles"></div>
   <div class="sources" id="sources"></div>
+  <div id="mapwrap" class="hidden">
+    <div class="maphdr">Where the IPs resolve <span class="note">— geolocated via ip-api.com (external lookup); approximate</span></div>
+    <div id="map"></div>
+    <div class="maplegend" id="maplegend"></div>
+  </div>
   <div id="result"><div class="empty">Load exports (or sign in), enter a URL, and scan. Or try <code>demo</code>.</div></div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
 <script>
 const BUCKETS = [
   ["owned_monitored", "Owned + Monitored"], ["owned_unmonitored", "Owned, unmonitored"],
@@ -226,7 +261,41 @@ const MODES = {
   public: ["Public signals only — not signed in / no imports", "#6e7681"],
   demo: ["Demo data", "#d29922"],
 };
-let RUN = null, FILTER = null, MODE = "import", SNIPS = {};
+const BUCKET_COLOR = {
+  owned_monitored: "#2ea043", owned_unmonitored: "#d29922", trusted_perimeter: "#58a6ff",
+  external_hoster: "#6e7681", unattributed: "#f85149", unresolved: "#484f58",
+};
+let RUN = null, FILTER = null, MODE = "import", SNIPS = {}, DOMAINS = [];
+const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
+
+function normDomain(s) {
+  if (!s) return "";
+  s = String(s).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/\/.*$/, "").replace(/^\*\./, "");
+  const m = s.match(/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+/);
+  return m ? m[0] : "";
+}
+function parseDomainsText(t) { return (t || "").split(/[\r\n,;\s]+/).map(normDomain).filter(Boolean); }
+
+function setDomains(list) {
+  DOMAINS = [...new Set(list.map(normDomain).filter(Boolean))].filter(d => !MS_RE.test(d)).sort();
+  const sel = document.getElementById("url");
+  const cur = sel.value;
+  sel.innerHTML = DOMAINS.length
+    ? `<option value="" disabled ${cur ? "" : "selected"}>Select a domain…</option>` +
+      DOMAINS.map(d => `<option ${d === cur ? "selected" : ""}>${d}</option>`).join("")
+    : '<option value="" disabled selected>Load exports or sign in to pick a domain…</option>';
+  const st = document.getElementById("state-domains");
+  if (st) { st.textContent = DOMAINS.length ? `${DOMAINS.length} domain${DOMAINS.length > 1 ? "s" : ""} ready to pick` : ""; st.classList.toggle("ok", !!DOMAINS.length); }
+  updateScanEnabled();
+}
+function updateScanEnabled() { document.getElementById("scan").disabled = !document.getElementById("url").value; }
+
+async function loadLiveDomains() {
+  try {
+    const r = await (await fetch("/api/domains")).json();
+    if (r.domains && r.domains.length) setDomains(r.domains);
+  } catch (e) {}
+}
 
 function setMode(m) {
   MODE = m;
@@ -234,6 +303,7 @@ function setMode(m) {
   document.getElementById("mode-import").classList.toggle("hidden", m !== "import");
   document.getElementById("mode-live").classList.toggle("hidden", m !== "live");
 }
+function toggleSetup() { document.getElementById("setup").classList.toggle("hidden"); }
 
 async function loadSnippets() {
   try { SNIPS = await (await fetch("/api/snippets")).json(); } catch (e) { SNIPS = {}; }
@@ -270,6 +340,7 @@ async function refreshAuth() {
     top.innerHTML = `Signed in: ${me.account} · <a href="/auth/logout">sign out</a>`;
     live.innerHTML = `✓ Signed in as <b>${me.account}</b> · <a href="/auth/logout">sign out</a>`;
     live.classList.add("ok");
+    loadLiveDomains();
   } else {
     top.innerHTML = 'Import mode. Use <b>Pull live</b> to sign in.';
     live.textContent = "Not signed in — enter a Client ID and sign in.";
@@ -284,6 +355,15 @@ function signIn() {
   localStorage.setItem("dx_client", cid);
   if (tid) localStorage.setItem("dx_tenant", tid); else localStorage.removeItem("dx_tenant");
   const q = new URLSearchParams({ client_id: cid });
+  if (tid) q.set("tenant", tid);
+  location.href = "/auth/login?" + q.toString();
+}
+
+function connectAzure() {
+  const cid = document.getElementById("live-client").value.trim() || localStorage.getItem("dx_client") || "";
+  const tid = document.getElementById("live-tenant").value.trim();
+  if (!cid) { document.getElementById("live-auth").textContent = "Enter the Client ID and sign in first."; return; }
+  const q = new URLSearchParams({ client_id: cid, azure: "1" });
   if (tid) q.set("tenant", tid);
   location.href = "/auth/login?" + q.toString();
 }
@@ -307,7 +387,10 @@ async function scan(url) {
     const r = await fetch("/api/scan", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
     const run = await r.json();
     if (run.error) { document.getElementById("result").innerHTML = `<div class="empty">${run.error}</div>`; return; }
-    RUN = run; FILTER = null; document.getElementById("export").disabled = false; render();
+    RUN = run; FILTER = null; document.getElementById("export").disabled = false;
+    document.getElementById("setup").classList.add("hidden");
+    document.getElementById("toggle-setup").classList.remove("hidden");
+    render();
   } catch (e) {
     document.getElementById("result").innerHTML = `<div class="empty">Request failed: ${e}</div>`;
   } finally {
@@ -328,9 +411,63 @@ function render() {
     return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}</div>`;
   }).join("") + `<div class="src">apex${RUN.apexes.length>1?'es':''}: ${RUN.apexes.join(", ")||RUN.apex}</div>`;
   renderTable();
+  drawMap();
 }
 function setFilter(k) { FILTER = (FILTER === k) ? null : k; render(); }
 function hostsFor(ip) { return RUN.hosts.filter(h => (h.ips||[]).includes(ip)).map(h => h.hostname); }
+
+let _world = null, _worldFailed = false;
+async function drawMap() {
+  const wrap = document.getElementById("mapwrap");
+  const el = document.getElementById("map");
+  const leg = document.getElementById("maplegend");
+  const pts = Object.values(RUN.ip_records).filter(r => r.lat != null && r.lon != null);
+  if (!pts.length) { wrap.classList.add("hidden"); return; }
+  wrap.classList.remove("hidden");
+  if (typeof d3 === "undefined" || typeof topojson === "undefined" || _worldFailed) {
+    leg.innerHTML = "";
+    el.innerHTML = '<div class="note" style="padding:16px">World map needs internet (map library did not load). The table below still lists every located IP.</div>';
+    return;
+  }
+  try {
+    if (!_world) _world = await (await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json")).json();
+  } catch (e) {
+    _worldFailed = true; leg.innerHTML = "";
+    el.innerHTML = '<div class="note" style="padding:16px">Could not load the base map. The table below still lists every located IP.</div>';
+    return;
+  }
+  const w = Math.min(el.clientWidth || 560, 560), h = Math.round(w * 0.5);
+  el.innerHTML = "";
+  const svg = d3.select(el).append("svg").attr("viewBox", `0 0 ${w} ${h}`);
+  const land = topojson.feature(_world, _world.objects.countries);
+  const proj = d3.geoNaturalEarth1().fitSize([w, h], land);
+  const path = d3.geoPath(proj);
+  svg.append("path").datum({ type: "Sphere" }).attr("d", path).attr("fill", "#0b1017").attr("stroke", "#1b2330");
+  svg.append("g").selectAll("path").data(land.features).join("path").attr("d", path)
+     .attr("fill", "#1b2330").attr("stroke", "#2b333d").attr("stroke-width", 0.5);
+  const tip = d3.select(el).append("div").attr("class", "maptip");
+  const seen = {};  // fan out coincident IPs so none hides behind another
+  svg.append("g").selectAll("circle").data(pts).join("circle")
+    .attr("transform", d => {
+      const p = proj([d.lon, d.lat]); if (!p) return "translate(-99,-99)";
+      const key = Math.round(p[0]) + "," + Math.round(p[1]);
+      const n = (seen[key] = (seen[key] || 0) + 1) - 1;
+      const r = n ? 4 + n * 1.4 : 0, a = n * 2.3;
+      return n ? `translate(${p[0] + Math.cos(a) * r},${p[1] + Math.sin(a) * r})` : `translate(${p[0]},${p[1]})`;
+    })
+    .attr("r", 5).attr("fill", d => BUCKET_COLOR[d.bucket] || "#6e7681")
+    .attr("fill-opacity", 0.85).attr("stroke", "#0d1117").attr("stroke-width", 1).style("cursor", "pointer")
+    .on("mousemove", (e, d) => {
+      tip.style("opacity", 1).style("left", (e.offsetX + 12) + "px").style("top", (e.offsetY + 12) + "px")
+        .html(`<b>${d.ip}</b> · ${d.bucket_label}<br>${[d.city, d.country].filter(Boolean).join(", ") || "located"}`);
+    })
+    .on("mouseleave", () => tip.style("opacity", 0));
+  const present = [...new Set(pts.map(p => p.bucket))];
+  leg.innerHTML = present.map(b => {
+    const label = (BUCKETS.find(x => x[0] === b) || [b, b])[1];
+    return `<span><span class="d" style="background:${BUCKET_COLOR[b] || "#6e7681"}"></span>${label}</span>`;
+  }).join("");
+}
 
 function renderTable() {
   const rows = [];
@@ -340,7 +477,9 @@ function renderTable() {
     let owner = rec.azure_resource_id ? `Azure${rec.azure_subscription?` · ${rec.azure_subscription}`:""}`
       : rec.named_location ? `Named location: ${rec.named_location}`
       : rec.asn_provider ? rec.asn_provider : '<span class="muted">unknown</span>';
-    const mon = rec.mde_device ? `✓ ${rec.mde_device}` : '<span class="muted">—</span>';
+    const mon = rec.mde_device
+      ? `✓ ${rec.mde_device}${rec.mde_os ? ` · <span class="note">${rec.mde_os}</span>` : ""}`
+      : '<span class="muted">—</span>';
     rows.push(`<tr><td>${hosts}</td><td><code>${rec.ip}</code></td>
       <td><span class="pill ${rec.bucket}">${rec.bucket_label}</span></td>
       <td>${owner}</td><td>${mon}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
@@ -359,14 +498,15 @@ function renderTable() {
     </tr></thead><tbody>${body}</tbody></table>`;
 }
 
-document.getElementById("scan").onclick = () => scan(document.getElementById("url").value.trim());
-document.getElementById("demo").onclick = () => { document.getElementById("url").value = "demo"; scan("demo"); };
-document.getElementById("url").addEventListener("keydown", e => { if (e.key === "Enter") scan(e.target.value.trim()); });
+document.getElementById("scan").onclick = () => { const v = document.getElementById("url").value; if (v) scan(v); };
+document.getElementById("demo").onclick = () => scan("demo");
+document.getElementById("url").addEventListener("change", updateScanEnabled);
+document.getElementById("domains-txt").addEventListener("input", e => setDomains(parseDomainsText(e.target.value)));
 document.getElementById("export").onclick = () => { if (RUN) location.href = `/api/scan/${RUN.id}/export`; };
 wireFile("defender-file", "defender-csv", "state-defender", "Defender");
 wireFile("azure-file", "azure-csv", "state-azure", "Azure");
 wireFile("entra-file", "entra-csv", "state-entra", "Entra");
-loadSnippets(); refreshAuth();
+updateScanEnabled(); loadSnippets(); refreshAuth();
 </script>
 </body>
 </html>

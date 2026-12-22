@@ -149,3 +149,19 @@ def test_demo_run_buckets():
     assert counts["external_hoster"] == 1
     assert counts["unattributed"] == 1
     assert counts["unresolved"] == 1
+
+
+# ── verified domains (picker source) ──────────────────────────────────────────
+
+def test_select_verified_filters_microsoft_and_unverified():
+    from domainexp.sources.domains import select_verified
+
+    vals = [
+        {"id": "blue16.nl", "isVerified": True},
+        {"id": "CONTOSO.onmicrosoft.com", "isVerified": True},  # Microsoft default
+        {"id": "unverified.example", "isVerified": False},       # not verified
+        {"id": "Example.com", "isVerified": True},
+        {"id": "blue16.nl", "isVerified": True},                 # duplicate
+    ]
+    assert select_verified(vals) == ["blue16.nl", "example.com"]
+    assert select_verified([]) == []

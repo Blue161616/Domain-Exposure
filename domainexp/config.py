@@ -54,5 +54,9 @@ def load_config() -> Config:
 
 
 # Delegated scopes, grouped by token audience.
+# Sign-in scopes — all user-consentable, so a non-admin Global Reader can sign in.
+# Domain.Read.All is NOT here: it needs admin consent and would block sign-in; it
+# is requested silently for the domain picker and simply yields nothing if not
+# admin-consented on the app registration.
 GRAPH_SCOPES = ["User.Read", "Policy.Read.All", "ThreatHunting.Read.All"]
 ARM_SCOPE = "https://management.azure.com/user_impersonation"
