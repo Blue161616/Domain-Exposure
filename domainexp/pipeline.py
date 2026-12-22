@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass
 
 from .asn import provider_from_owner
+from .software_filter import web_software_only
 from .classify import attribute_ip, build_trusted_networks
 from .discovery.apex import (
     crtsh_subdomains,
@@ -134,6 +135,14 @@ def _apply_geo_provider(ip_records: dict) -> None:
             rec.notes.append(f"Hosted on {name} (by network owner) — not asserted as yours")
 
 
+def _filter_web_software(ip_records: dict) -> None:
+    """Trim both software lists to network/web-facing server software, so the
+    column shows what is listening (IIS, Apache, nginx…) not the whole inventory."""
+    for rec in ip_records.values():
+        rec.mde_software = web_software_only(rec.mde_software)
+        rec.software = web_software_only(rec.software)
+
+
 def _attach_shodan(ip_records: dict) -> None:
     """Best-effort: open ports / software / known CVEs from Shodan InternetDB."""
     try:
@@ -182,6 +191,7 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         _attach_geo(run.ip_records)
         _apply_geo_provider(run.ip_records)
         _attach_shodan(run.ip_records)
+        _filter_web_software(run.ip_records)
         run.status = "done"
     except Exception as exc:  # pragma: no cover - defensive
         run.status = "error"
@@ -235,7 +245,7 @@ def demo_run() -> Run:
 
     demo_sw = {
         "20.50.1.10": {"software": ["Microsoft IIS 10.0"], "ports": [80, 443],
-                       "mde_software": ["Microsoft IIS 10.0.19041", "OpenSSL 1.1.1k", "PowerShell 7.4"]},
+                       "mde_software": ["Microsoft IIS 10.0.19041", "Apache Tomcat 9.0.98"]},
         "104.16.5.5": {"software": ["nginx"], "ports": [80, 443]},
         "203.0.113.99": {"software": ["Apache HTTP Server 2.4.49"], "ports": [80],
                          "vulns": ["CVE-2021-41773"]},
@@ -247,6 +257,7 @@ def demo_run() -> Run:
             rec.ports = d.get("ports", [])
             rec.vulns = d.get("vulns", [])
             rec.mde_software = d.get("mde_software", [])
+    _filter_web_software(run.ip_records)
 
     run.sources = [
         SourceResult("azure_public_ips", SourceStatus.OK, count=len(azure_map)),

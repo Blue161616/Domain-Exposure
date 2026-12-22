@@ -7,6 +7,7 @@ from domainexp.classify import attribute_ip, build_trusted_networks
 from domainexp.discovery.apex import registrable_domain
 from domainexp.discovery.subfinder import parse_output
 from domainexp.imports import parse_azure, parse_defender, parse_defender_software, parse_entra
+from domainexp.software_filter import web_software_only
 from domainexp.sources.shodan_db import friendly_cpe, software_from_cpes
 from domainexp.model import Bucket, SourceStatus
 from domainexp.pipeline import demo_run, _sources_from_imports
@@ -192,3 +193,11 @@ def test_friendly_cpe_and_software_from_cpes():
     assert friendly_cpe("cpe:/a:apache:http_server:2.4.49") == "Apache HTTP Server 2.4.49"
     assert friendly_cpe("cpe:2.3:a:microsoft:iis:10.0:*:*:*:*:*:*:*") == "Microsoft IIS 10.0"
     assert software_from_cpes(["cpe:/a:nginx:nginx:1.18.0", "cpe:/a:nginx:nginx:1.18.0"]) == ["nginx 1.18.0"]
+
+
+def test_web_software_only_keeps_servers():
+    labels = ["Microsoft IIS 10.0", "Google Chrome 120", "Apache Tomcat 9.0",
+              "OpenSSL 3.0", "Oracle JDK 21", "Oracle MySQL 8.0", "Openbsd OpenSSH 9.5"]
+    assert web_software_only(labels) == [
+        "Microsoft IIS 10.0", "Apache Tomcat 9.0", "Oracle MySQL 8.0", "Openbsd OpenSSH 9.5"]
+    assert web_software_only([]) == []

@@ -109,7 +109,8 @@
   .sw.ext { background: transparent; color: var(--muted); }
   .vuln { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700;
     background: var(--b-un); color: var(--ink); margin-left: 2px; }
-  .ports { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .ports { color: var(--muted); font-size: 11px; }
+  .sw-cell { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -513,7 +514,7 @@ function softwareCell(rec) {
   (rec.software || []).forEach(s => chips.push(`<span class="sw ext" title="Shodan — external view">${s}</span>`));
   let html = chips.length ? chips.join("") : '<span class="muted">—</span>';
   if ((rec.vulns || []).length) html += `<span class="vuln" title="${(rec.vulns || []).join(", ")}">${rec.vulns.length} CVE</span>`;
-  if ((rec.ports || []).length) html += `<div class="ports">ports ${rec.ports.join(", ")}</div>`;
+  if ((rec.ports || []).length) html += ` <span class="ports">· ports ${rec.ports.join(", ")}</span>`;
   return html;
 }
 
@@ -530,7 +531,7 @@ function renderTable() {
       : '<span class="muted">—</span>';
     rows.push(`<tr><td>${hosts}</td><td><code>${rec.ip}</code></td>
       <td><span class="pill ${rec.bucket}">${rec.bucket_label}</span></td>
-      <td>${owner}</td><td>${mon}</td><td>${softwareCell(rec)}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
+      <td>${owner}</td><td>${mon}</td><td class="sw-cell">${softwareCell(rec)}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
   });
   if (!FILTER || FILTER === "unresolved") {
     RUN.hosts.filter(h => !(h.ips||[]).length).forEach(h => {
