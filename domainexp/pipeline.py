@@ -166,8 +166,21 @@ def _filter_web_software(ip_records: dict) -> None:
         rec.software = web_software_only(rec.software)
 
 
-def _attach_shodan(ip_records: dict) -> None:
-    """Best-effort: open ports / software / known CVEs from Shodan InternetDB."""
+def _shodan_foreign(hostnames, apexes) -> str:
+    """First Shodan hostname whose registrable domain is not one we scanned —
+    a hint that the IP also serves, or belongs to, a different domain."""
+    scanned = {registrable_domain(a) for a in (apexes or []) if a}
+    for h in hostnames or []:
+        d = registrable_domain(h)
+        if d and d not in scanned:
+            return d
+    return ""
+
+
+def _attach_shodan(ip_records: dict, apexes=None) -> None:
+    """Best-effort: open ports / software / known CVEs / hostnames from Shodan
+    InternetDB. A Shodan hostname on a different registrable domain than the one
+    we scanned is flagged, so the UI can highlight it."""
     try:
         data = shodan_enrich(list(ip_records), budget=25.0)
     except Exception:  # pragma: no cover - defensive
@@ -178,6 +191,8 @@ def _attach_shodan(ip_records: dict) -> None:
             rec.ports = d.get("ports", [])
             rec.software = d.get("software", [])
             rec.vulns = d.get("vulns", [])
+            rec.shodan_hostnames = d.get("hostnames", []) or []
+            rec.shodan_foreign_domain = _shodan_foreign(rec.shodan_hostnames, apexes)
 
 
 def _sources_from_imports(imports: dict):
@@ -293,7 +308,7 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
             run.ip_records[ip] = rec
         _attach_geo(run.ip_records)
         _apply_geo_provider(run.ip_records)
-        _attach_shodan(run.ip_records)
+        _attach_shodan(run.ip_records, run.apexes)
         # Evaluate threats on the full software list — the web-only filter below
         # drops back-end software like PHP that a version-branch check needs.
         _apply_threats(run, vuln_data_present=vuln_present)
@@ -372,6 +387,8 @@ def demo_run() -> Run:
         # One host, several IPs — collapses to a single asset row.
         ("app.contoso.example", "subfinder", ["104.16.5.5", "104.16.5.6", "104.16.5.7"]),
         ("vpn.contoso.example", "subfinder", ["198.51.100.10"]),
+        # A Microsoft 365 service endpoint — Exchange Online, Microsoft-managed SaaS.
+        ("autodiscover.contoso.example", "subfinder", ["52.96.10.20"]),
         ("cdn.contoso.example", "subfinder", ["104.16.5.5"]),
         ("shadow.contoso-labs.example", "apex", ["203.0.113.99"]),
         ("legacy.contoso.example", "crtsh", []),
@@ -418,6 +435,23 @@ def demo_run() -> Run:
             rec.ports = d.get("ports", [])
             rec.vulns = d.get("vulns", [])
             rec.mde_software = d.get("mde_software", [])
+
+    # Shodan's own hostnames for an IP — one on a different registrable domain
+    # than we scanned (flagged), one that matches an apex (shown, not flagged).
+    demo_shodan = {
+        "20.238.191.144": ["srv000.oldvendor.example"],      # different domain → highlight
+        "203.0.113.99": ["shadow.contoso-labs.example"],     # a scanned apex → no highlight
+    }
+    for ip, rec in run.ip_records.items():
+        names = demo_shodan.get(ip)
+        if names:
+            rec.shodan_hostnames = names
+            rec.shodan_foreign_domain = _shodan_foreign(names, run.apexes)
+
+    # autodiscover on a Microsoft address → recognised as Exchange Online SaaS.
+    m365_rec = run.ip_records.get("52.96.10.20")
+    if m365_rec:
+        m365_rec.asn_provider = "Microsoft Azure"
     _apply_threats(run, vuln_data_present=True)  # on full software, before the web-only filter
     _filter_web_software(run.ip_records)
     _apply_exposure(run, mde_map, {}, vuln_map)
