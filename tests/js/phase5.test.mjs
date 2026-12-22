@@ -22,7 +22,7 @@ const src = html.slice(start, end);
 
 const api = new Function(
   `${src}
-   return { checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
+   return { topMatrix5, mdeMatch5, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5 };`
 )();
 
@@ -115,4 +115,26 @@ test("CSV has a header plus one row per action, fields quoted", () => {
   assert.equal(lines.length, items.length + 1);
   assert.ok(lines[0].startsWith('"Asset","Threat","Verdict"'));
   assert.ok(lines[1].includes('"a"'));
+});
+
+test("matrix: groups cover every asset and no software means unknown, not clear", () => {
+  const mk = (ownership, mde_status, verdict, software = [], extra = {}) =>
+    ({ host: "h", ips: [{ ownership, mde_status, software, threats: { t: { verdict } }, ...extra }] });
+  const assets = [
+    mk("ours", "covered", "needs_checking", ["IIS 10.0"], { vulns: ["CVE-1"] }),
+    mk("ours", "covered", "patched", [], { mde_software: ["IIS 10.0"] }),
+    mk("ours", "identify_first", "not_detected"),
+    mk("ours", "mde_missing", "not_detected", ["nginx 1.24"]),
+    mk("unclear", "third_party", "not_detected"),
+    mk("third_party", "third_party", "confirmed", ["IIS 10.0"]),
+  ];
+  const m = api.topMatrix5(assets, [{ id: "t" }]);
+  assert.deepEqual(m.groups.map(g => g.total), [2, 2, 1, 1]);
+  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [0, 1, 1, 0]);
+  assert.deepEqual(m.groups[0].threats.t, { confirmed: 0, needs_checking: 1, patched: 1, unknown: 0 });
+  assert.equal(m.groups[3].threats.t.confirmed, 1);
+  assert.equal(m.groups[0].cves, 1);
+  assert.equal(m.noInventory, 1);
+  assert.equal(api.mdeMatch5(assets[3], "uncovered"), true);
+  assert.equal(api.mdeMatch5(assets[0], "uncovered"), false);
 });

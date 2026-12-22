@@ -89,20 +89,29 @@
   .tile[data-b="external_hoster"] { --tc: var(--b-ex); }
   .tile[data-b="unattributed"] { --tc: var(--b-un); }
   .tile[data-b="unresolved"] { --tc: var(--b-nr); }
-  /* Phase 5 — threat tiles, filters, Act-now worklist */
-  .threat-tile { --tc: var(--b-ou); display: block; cursor: default; padding: 13px 15px; }
-  .threat-tile .tt-head { display: flex; align-items: center; gap: 8px; }
-  .threat-tile .tt-head b { font-size: 14px; }
-  .threat-tile .tt-cve { margin-left: auto; font-size: 10px; color: var(--muted); }
-  .tt-segs { display: flex; gap: 6px; margin-top: 11px; flex-wrap: wrap; }
-  .seg { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 8px; cursor: pointer;
-    border: 1px solid var(--border); background: #0b1017; white-space: nowrap; }
-  .seg:hover { border-color: #3a4458; }
-  .seg.on { outline: 2px solid var(--accent); outline-offset: 0; }
-  .seg.seg-0 { opacity: .45; cursor: default; }
-  .seg.s-conf { color: #f85149; border-color: rgba(248,81,73,.4); }
-  .seg.s-need { color: #d29922; border-color: rgba(210,153,34,.4); }
-  .seg.s-pat  { color: #2ea043; border-color: rgba(46,160,67,.4); }
+  /* Phase 5 — exposure matrix, filters, Act-now worklist */
+  #tiles.tiles { display: block; }
+  .xt { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
+  .xt table { width: 100%; min-width: 860px; border-collapse: collapse; table-layout: fixed; }
+  .xt th, .xt td { padding: 12px 16px; text-align: left; vertical-align: top; font-weight: 400;
+    border-bottom: 1px solid var(--border); text-transform: none; letter-spacing: normal; }
+  .xt th + th, .xt td + td, .xt th + td { border-left: 1px solid var(--border); }
+  .xt col.lead { width: 27%; }
+  .xt .big { display: block; font-size: 30px; line-height: 1.1; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+  .xt .lab { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+  .xt .big + .lab { margin-top: 4px; }
+  .xt .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .xt button { all: unset; cursor: pointer; display: block; border-radius: 6px; }
+  .xt button:hover .lab, .xt button.num:hover { text-decoration: underline; }
+  .xt button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .xt .num, .xt button.num { font-size: 15px; font-weight: 650; color: #fbbf24; }
+  .xt .num.s-conf { color: #f87171; } .xt .num.s-pat { color: #4ade80; }
+  .xt .num.neu { color: var(--text); } .xt .num.nil { color: var(--muted); font-weight: 400; }
+  .xt .exp { font-size: 11px; font-weight: 600; color: #fca5a5; margin-left: 6px; }
+  .xt td.on, .xt th.on { background: rgba(59,130,246,.14); }
+  .xt .foot { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 10px 16px; font-size: 12.5px; color: var(--muted); }
+  .xt .foot .warn { color: #fbbf24; flex: 1 1 420px; line-height: 1.45; }
+  .xt .foot button { color: #7db0ff; display: inline; }
   .invfilters { display: flex; gap: 8px; margin: 2px 0 12px; flex-wrap: wrap; align-items: center; }
   .invfilters select { background: #0b1017; border: 1px solid var(--border); border-radius: 7px;
     color: var(--text); padding: 5px 8px; font-size: 12px; }
@@ -672,29 +681,50 @@ function render() {
   renderTable();
   drawMap();
 }
-// One tile per threat profile; each verdict segment is a drill-down whose number
-// equals the inventory rows it reveals (acceptance 10).
+// The top of the page: who has to act (columns) against what is wrong (rows).
+// Every clickable number equals the inventory rows it reveals (acceptance 10).
 function renderThreatTiles(assets) {
   const el = document.getElementById("tiles");
-  if (!THREATS.length) { el.innerHTML = ""; return; }
-  const counts = threatCounts5(assets, THREATS);
-  const seg = (p, verdict, cls, lbl) => {
-    const n = counts[p.id][verdict] || 0;
-    const on = THREATFILTER && THREATFILTER.id === p.id && THREATFILTER.verdict === verdict;
-    return `<span class="seg ${cls}${on ? " on" : ""}${n ? "" : " seg-0"}"
-       onclick="event.stopPropagation();pickThreatSeg('${p.id}','${verdict}')"
-       title="${lbl}: ${n} asset${n === 1 ? "" : "s"} — click to list">${n} ${lbl}</span>`;
+  const m = topMatrix5(assets, THREATS);
+  const same = (g, id) => INVF.own === g.own && INVF.mde === g.mde && (THREATFILTER ? THREATFILTER.id : INVF.threat) === id;
+  const on = (g, id) => same(g, id) ? ' class="on"' : "";
+  const seg = (g, id, verdict, cls, lbl) => {
+    const n = g.threats[id][verdict];
+    return n ? `<button class="num ${cls}" onclick="pickCell('${g.own}','${g.mde}','${id}','${verdict}')">${n} ${lbl}</button>` : "";
   };
-  el.innerHTML = THREATS.map(p => `
-    <div class="tile threat-tile">
-      <div class="tt-head"><b>${p.name}</b>${p.exploited ? '<span class="kev">exploited</span>' : ""}
-        <div class="tt-cve">${p.cve || ""}</div></div>
-      <div class="tt-segs">${seg(p, "confirmed", "s-conf", "confirmed")}${seg(p, "needs_checking", "s-need", "needs checking")}${seg(p, "patched", "s-pat", "patched")}</div>
-    </div>`).join("");
+  const head = m.groups.map(g => `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}')">
+    <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`).join("");
+  const seen = m.groups.map(g => `<td><span class="num ${g.seen ? "neu" : "nil"}">${g.seen} of ${g.total}</span></td>`).join("");
+  const cves = m.groups.map(g => `<td><span class="num${g.cves ? "" : " nil"}">${g.cves ? `${g.cves} asset${g.cves === 1 ? "" : "s"}` : "None seen"}</span></td>`).join("");
+  const rows = THREATS.map(p => `<tr><th scope="row"><span class="lab">${esc(p.name)}${p.exploited ? '<span class="exp">Exploited</span>' : ""}</span>
+    <span class="sub">${esc([p.cve, p.fix_date && `fix ${p.fix_date}`].filter(Boolean).join(" · "))}</span></th>${m.groups.map(g => {
+      const body = seg(g, p.id, "confirmed", "s-conf", "confirmed") + seg(g, p.id, "needs_checking", "s-need", "to check") + seg(g, p.id, "patched", "s-pat", "patched");
+      const blind = g.threats[p.id].unknown;
+      return `<td${on(g, p.id)}>${body || '<span class="num nil">None seen</span>'}${blind ? `<span class="sub">${blind} unknown</span>` : ""}</td>`;
+    }).join("")}</tr>`).join("");
+  // A source that failed is never tucked away: the chips stay open until all are ok.
+  const failed = RUN.sources.some(x => x.status !== "ok");
+  const open = SHOW_SOURCES || failed;
+  document.getElementById("sources").classList.toggle("hidden", !open);
+  const warn = m.noInventory ? `<span class="warn">${m.noInventory} of ${m.groups[0].total} Defender assets have no software or CVE data loaded, so Defender can't confirm or clear them.
+    <button onclick="toggleSetup()">Add software inventory</button></span>` : "";
+  const toggle = failed ? "" : `<button aria-expanded="${open}" onclick="toggleSources()">${open ? "Hide" : "Show"} data sources (${RUN.sources.length})</button>`;
+  el.innerHTML = `<div class="xt"><table><colgroup><col class="lead"><col><col><col><col></colgroup>
+    <thead><tr><th scope="col"><button onclick="pickCell('','')"><span class="big">${assets.length}</span><span class="lab">Internet-facing assets</span>
+      <span class="sub">${assets.filter(hasWebPort).length} with a web port seen</span></button></th>${head}</tr></thead>
+    <tbody><tr><th scope="row"><span class="lab">Software identified</span><span class="sub">the rest are unknown, not safe</span></th>${seen}</tr>
+    <tr><th scope="row"><span class="lab">Known CVEs</span><span class="sub">matched on version, verify first</span></th>${cves}</tr>${rows}</tbody></table>
+    ${warn || toggle ? `<div class="foot">${warn}${toggle}</div>` : ""}</div>`;
 }
-function pickThreatSeg(id, verdict) {
-  THREATFILTER = (THREATFILTER && THREATFILTER.id === id && THREATFILTER.verdict === verdict)
-    ? null : { id, verdict };
+let SHOW_SOURCES = false;
+function toggleSources() { SHOW_SOURCES = !SHOW_SOURCES; render(); }
+// Drill into one matrix cell. Other filters are reset so the row count matches the number clicked.
+function pickCell(own, mde, id, verdict) {
+  FILTER = null; SEARCH = "";
+  const sb = document.getElementById("search"); if (sb) sb.value = "";
+  const ca = document.getElementById("cve-affected"); if (ca) ca.checked = false;
+  INVF = { own, type: "", mde, threat: "" };
+  THREATFILTER = id ? { id, verdict } : null;
   TAB = "inventory";
   render();
 }
@@ -1067,6 +1097,37 @@ function actionCsv5(items) {
   for (const it of items) lines.push([it.asset, it.threat, it.verdict, it.evidence, it.owner, it.nextAction].map(q).join(","));
   return lines.join("\r\n");
 }
+// Top-of-page matrix. "uncovered" is every MDE status except covered. An asset with
+// no software signal counts as unknown for a threat, never as not affected.
+const MATRIX5 = [
+  { own: "ours", mde: "covered", label: "Ours, in Defender", sub: "patch it ourselves" },
+  { own: "ours", mde: "uncovered", label: "Ours, not in Defender", sub: "identify, then onboard" },
+  { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
+  { own: "third_party", mde: "", label: "Partner", sub: "ask the partner" },
+];
+function mdeMatch5(a, want) {
+  const st = pick5(a.ips.map(r => r.mde_status || ""), MDE5);
+  return !want || (want === "uncovered" ? st !== "covered" : st === want);
+}
+function topMatrix5(assets, profiles) {
+  const any = (a, ...keys) => a.ips.some(r => keys.some(k => (r[k] || []).length));
+  const groups = MATRIX5.map(c => {
+    const list = assets.filter(a => pick5(a.ips.map(r => r.ownership || ""), OWN5) === c.own && mdeMatch5(a, c.mde));
+    const threats = {};
+    profiles.forEach(p => {
+      const n = threats[p.id] = { confirmed: 0, needs_checking: 0, patched: 0, unknown: 0 };
+      list.forEach(a => {
+        const st = checkAssetProfile(a, p.id).state;
+        if (st in n) n[st]++;
+        else if (st === "not_detected" && !any(a, "software", "mde_software")) n.unknown++;
+      });
+    });
+    return { ...c, list, total: list.length, threats,
+      seen: list.filter(a => any(a, "software", "mde_software")).length,
+      cves: list.filter(a => any(a, "vulns", "mde_vulns")).length };
+  });
+  return { groups, noInventory: groups[0].list.filter(a => !any(a, "mde_software", "mde_vulns")).length };
+}
 // ==== end Phase 5 pure ====
 function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
 function runCheck() {
@@ -1224,7 +1285,7 @@ function clearFilters() {
 function passInvFilters(a) {
   if (INVF.own && pick5(a.ips.map(r => r.ownership || ""), OWN5) !== INVF.own) return false;
   if (INVF.type && pick5(a.ips.map(r => r.asset_type || ""), TYPE5) !== INVF.type) return false;
-  if (INVF.mde && pick5(a.ips.map(r => r.mde_status || ""), MDE5) !== INVF.mde) return false;
+  if (!mdeMatch5(a, INVF.mde)) return false;
   if (INVF.threat) { const st = checkAssetProfile(a, INVF.threat).state; if (st !== "confirmed" && st !== "needs_checking") return false; }
   return true;
 }
@@ -1233,7 +1294,7 @@ function invFilterBar() {
   const opt = (v, cur, label) => `<option value="${v}"${v === cur ? " selected" : ""}>${label}</option>`;
   const ownSel = `<select onchange="setInvFilter('own',this.value)">${opt("", INVF.own, "Ownership: all")}${opt("ours", INVF.own, "Ours")}${opt("unclear", INVF.own, "Unclear")}${opt("third_party", INVF.own, "Third party")}</select>`;
   const typeSel = `<select onchange="setInvFilter('type',this.value)">${opt("", INVF.type, "Type: all")}${opt("windows_host", INVF.type, "Windows host")}${opt("linux_host", INVF.type, "Linux host")}${opt("waf_lb", INVF.type, "WAF / LB")}${opt("network_device", INVF.type, "Network device")}${opt("paas", INVF.type, "PaaS")}${opt("unknown", INVF.type, "Unknown")}</select>`;
-  const mdeSel = `<select onchange="setInvFilter('mde',this.value)">${opt("", INVF.mde, "MDE: all")}${opt("covered", INVF.mde, "Covered")}${opt("mde_missing", INVF.mde, "MDE missing")}${opt("identify_first", INVF.mde, "Identify first")}${opt("not_applicable", INVF.mde, "Not applicable")}${opt("third_party", INVF.mde, "Third party")}</select>`;
+  const mdeSel = `<select onchange="setInvFilter('mde',this.value)">${opt("", INVF.mde, "MDE: all")}${opt("covered", INVF.mde, "Covered")}${opt("uncovered", INVF.mde, "Not covered")}${opt("mde_missing", INVF.mde, "MDE missing")}${opt("identify_first", INVF.mde, "Identify first")}${opt("not_applicable", INVF.mde, "Not applicable")}${opt("third_party", INVF.mde, "Third party")}</select>`;
   const thrOpts = THREATS.map(p => opt(p.id, INVF.threat, `Affected: ${p.name}`)).join("");
   const thrSel = `<select onchange="setInvFilter('threat',this.value)">${opt("", INVF.threat, "Threat: all")}${thrOpts}</select>`;
   const clr = (THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat)
