@@ -7,10 +7,11 @@ from domainexp.classify import attribute_ip, build_trusted_networks
 from domainexp.discovery.apex import registrable_domain
 from domainexp.discovery.subfinder import parse_output
 from domainexp.imports import parse_azure, parse_defender, parse_defender_software, parse_entra
+from domainexp.discovery.resolve import classify_ns
 from domainexp.software_filter import web_software_only
 from domainexp.sources.shodan_db import friendly_cpe, software_from_cpes
 from domainexp.model import Bucket, SourceStatus
-from domainexp.pipeline import demo_run, _sources_from_imports
+from domainexp.pipeline import demo_run, _sources_from_imports, _surface_owned
 from domainexp.sources.azure_ips import fetch_azure_public_ips
 from domainexp.sources.mde import fetch_mde_internet_facing
 from domainexp.sources.named_locations import fetch_trusted_named_locations
@@ -145,10 +146,10 @@ def test_demo_run_buckets():
     run = demo_run()
     assert run.status == "done"
     counts = run.summary()["buckets"]
-    assert counts["owned_monitored"] == 1
+    assert counts["owned_monitored"] == 2  # www + the orphan Azure/Defender IP (SRV000)
     assert counts["owned_unmonitored"] == 1
     assert counts["trusted_perimeter"] == 1
-    assert counts["external_hoster"] == 1
+    assert counts["external_hoster"] == 3  # app.contoso resolves to three Cloudflare IPs
     assert counts["unattributed"] == 1
     assert counts["unresolved"] == 1
 
@@ -201,3 +202,35 @@ def test_web_software_only_keeps_servers():
     assert web_software_only(labels) == [
         "Microsoft IIS 10.0", "Apache Tomcat 9.0", "Oracle MySQL 8.0", "Openbsd OpenSSH 9.5"]
     assert web_software_only([]) == []
+
+
+def test_parse_azure_reads_owner_and_subscription_name():
+    csv = ("Name,ipAddress,owner,subscriptionName\n"
+           "srv000-ip,20.238.191.144,platform-team,Visual Studio Enterprise\n")
+    out, _ = parse_azure(csv)
+    row = out["20.238.191.144"]
+    assert row["owner_tag"] == "platform-team"
+    assert row["subscription_name"] == "Visual Studio Enterprise"
+
+
+def test_classify_ns_names_dns_operator():
+    assert classify_ns(["ns0.transip.net.", "ns1.transip.nl."]) == "TransIP"
+    assert classify_ns(["kate.ns.cloudflare.com"]) == "Cloudflare"
+    assert classify_ns(["ns1-01.azure-dns.com"]) == "Azure DNS"
+    assert classify_ns(["ns-1.awsdns-20.org"]) == "AWS Route 53"
+    assert classify_ns(["dns1.some-registrar.io"]) == "some-registrar.io"  # unknown → registrable
+    assert classify_ns([]) == ""
+
+
+def test_surface_owned_skips_non_facing_defender_ips():
+    # Azure public IPs are always surfaced; a shared egress IP on non-facing
+    # devices is not, but an internet-facing Defender IP is.
+    azure_map = {"20.1.2.3": {"name": "pip01"}}
+    mde_map = {
+        "198.51.100.9": {"device": "SRV", "internet_facing": True},
+        "10.0.0.5": {"device": "LAPTOP", "internet_facing": False},
+    }
+    assert _surface_owned("20.1.2.3", azure_map, mde_map) is True
+    assert _surface_owned("198.51.100.9", azure_map, mde_map) is True
+    assert _surface_owned("10.0.0.5", azure_map, mde_map) is False
+    assert _surface_owned("203.0.113.1", azure_map, mde_map) is False  # unknown IP

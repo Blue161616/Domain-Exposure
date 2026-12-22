@@ -18,7 +18,7 @@ from .discovery.apex import (
     hostname_of,
     registrable_domain,
 )
-from .discovery.resolve import resolve_host
+from .discovery.resolve import dns_provider, resolve_host
 from .discovery.subfinder import run_subfinder
 from .geo import geolocate
 from .imports import parse_azure, parse_defender, parse_defender_software, parse_entra
@@ -90,6 +90,24 @@ def _resolve_all(host_src: dict[str, str]) -> tuple[list[HostRecord], set[str]]:
     return hosts, all_ips
 
 
+def _attach_dns(hosts: list[HostRecord]) -> None:
+    """Resolve the DNS operator once per registrable domain and tag each host, so
+    the dashboard shows who runs the zone (who to ask for a DNS change)."""
+    domains = {registrable_domain(h.hostname) for h in hosts if h.hostname}
+    domains.discard("")
+    providers: dict[str, str] = {}
+    if domains:
+        with cf.ThreadPoolExecutor(max_workers=8) as ex:
+            futures = {ex.submit(dns_provider, d): d for d in domains}
+            for fut in cf.as_completed(futures):
+                try:
+                    providers[futures[fut]] = fut.result()
+                except Exception:
+                    providers[futures[fut]] = ""
+    for h in hosts:
+        h.dns_provider = providers.get(registrable_domain(h.hostname), "")
+
+
 def _fetch_sources(config, tokens: Tokens):
     with cf.ThreadPoolExecutor(max_workers=3) as ex:
         f_az = ex.submit(fetch_azure_public_ips, tokens.arm, config.azure_subscriptions)
@@ -146,7 +164,7 @@ def _filter_web_software(ip_records: dict) -> None:
 def _attach_shodan(ip_records: dict) -> None:
     """Best-effort: open ports / software / known CVEs from Shodan InternetDB."""
     try:
-        data = shodan_enrich(list(ip_records))
+        data = shodan_enrich(list(ip_records), budget=25.0)
     except Exception:  # pragma: no cover - defensive
         return
     for ip, rec in ip_records.items():
@@ -164,11 +182,26 @@ def _sources_from_imports(imports: dict):
     return azure_map, mde_map, nl_ranges, [az_res, mde_res, nl_res]
 
 
+def _surface_owned(ip: str, azure_map: dict, mde_map: dict) -> bool:
+    """Should an owned IP that no discovered hostname resolves to get its own row?
+
+    Azure public IPs are allocated resources, so always. Defender IPs only when
+    Defender flagged the device internet-facing — the shared corporate egress IP
+    rides on every device, so an unfiltered export can carry thousands of
+    non-exposed IPs that would otherwise flood the view and the per-IP enrichers.
+    Non-facing IPs still match discovered hosts, so monitoring coverage is intact.
+    """
+    if ip in azure_map:
+        return True
+    return bool(mde_map.get(ip, {}).get("internet_facing"))
+
+
 def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = None) -> Run:
     run = Run(id=new_run_id(), input_url=input_url)
     try:
         run.apex, run.apexes, host_src = _expand(input_url, config)
         run.hosts, all_ips = _resolve_all(host_src)
+        _attach_dns(run.hosts)
         if imports:
             run.source_mode = "import"
             azure_map, mde_map, nl_ranges, results = _sources_from_imports(imports)
@@ -183,11 +216,20 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
             run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
         # Owned IPs (Azure public IPs, Defender devices) that no discovered
         # hostname resolves to still belong in the picture — show them too.
+        # Azure public IPs are allocated resources, so surface them all. For
+        # Defender, surface only IPs Defender flagged internet-facing: the shared
+        # corporate egress IP rides on every device, so an unfiltered export can
+        # carry thousands of non-exposed IPs that would flood the view (and the
+        # per-IP enrichers). Non-facing IPs still match discovered hosts above,
+        # so monitoring coverage is unaffected.
         for ip in sorted(set(azure_map) | set(mde_map)):
-            if ip and ip not in run.ip_records:
-                rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
-                rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
-                run.ip_records[ip] = rec
+            if not ip or ip in run.ip_records:
+                continue
+            if not _surface_owned(ip, azure_map, mde_map):
+                continue
+            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
+            rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
+            run.ip_records[ip] = rec
         _attach_geo(run.ip_records)
         _apply_geo_provider(run.ip_records)
         _attach_shodan(run.ip_records)
@@ -209,28 +251,43 @@ def demo_run() -> Run:
     run.apexes = ["contoso.example", "contoso-labs.example"]
 
     azure_map = {
-        "20.50.1.10": {"resource_id": "/subscriptions/demo/.../www-pip", "subscription": "demo-sub", "name": "www-pip"},
-        "20.50.1.20": {"resource_id": "/subscriptions/demo/.../api-pip", "subscription": "demo-sub", "name": "api-pip"},
+        "20.50.1.10": {"name": "www-pip", "subscription": "0000-demo", "subscription_name": "Production", "owner_tag": ""},
+        "20.50.1.20": {"name": "api-pip", "subscription": "0000-demo", "subscription_name": "Production", "owner_tag": "api-team"},
+        # An Azure public IP that no discovered hostname resolves to — surfaces as
+        # its own asset, with a real owner tag instead of a subscription GUID.
+        "20.238.191.144": {"name": "srv000-ip", "subscription": "1111-demo",
+                           "subscription_name": "Visual Studio Enterprise", "owner_tag": "platform-team"},
     }
     mde_map = {
         "20.50.1.10": {"device": "WWW-EDGE01", "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022"},
+        "20.238.191.144": {"device": "SRV000", "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2016"},
     }
     trusted_nets = build_trusted_networks([("198.51.100.0/24", "HQ Amsterdam")])
 
     hosts = [
         ("www.contoso.example", "subfinder", ["20.50.1.10"]),
         ("api.contoso.example", "subfinder", ["20.50.1.20"]),
+        # One host, several IPs — collapses to a single asset row.
+        ("app.contoso.example", "subfinder", ["104.16.5.5", "104.16.5.6", "104.16.5.7"]),
         ("vpn.contoso.example", "subfinder", ["198.51.100.10"]),
         ("cdn.contoso.example", "subfinder", ["104.16.5.5"]),
         ("shadow.contoso-labs.example", "apex", ["203.0.113.99"]),
         ("legacy.contoso.example", "crtsh", []),
     ]
+    demo_dns = {"contoso.example": "Azure DNS", "contoso-labs.example": "Cloudflare"}
     all_ips: set[str] = set()
     for host, via, ips in hosts:
-        run.hosts.append(HostRecord(hostname=host, discovered_via=via, ips=ips))
+        run.hosts.append(HostRecord(hostname=host, discovered_via=via, ips=ips,
+                                    dns_provider=demo_dns.get(registrable_domain(host), "")))
         all_ips.update(ips)
     for ip in sorted(all_ips):
         run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+    # Owned IPs with no discovered hostname still appear, as their own asset.
+    for ip in sorted(set(azure_map) | set(mde_map)):
+        if ip not in run.ip_records:
+            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+            rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
+            run.ip_records[ip] = rec
 
     demo_geo = {
         "20.50.1.10": (52.37, 4.90, "Netherlands", "Amsterdam"),
@@ -246,6 +303,8 @@ def demo_run() -> Run:
     demo_sw = {
         "20.50.1.10": {"software": ["Microsoft IIS 10.0"], "ports": [80, 443],
                        "mde_software": ["Microsoft IIS 10.0.19041", "Apache Tomcat 9.0.98"]},
+        "20.238.191.144": {"software": ["Microsoft IIS 10.0"], "ports": [80, 3389],
+                           "mde_software": ["Microsoft IIS 10.0.14393"]},
         "104.16.5.5": {"software": ["nginx"], "ports": [80, 443]},
         "203.0.113.99": {"software": ["Apache HTTP Server 2.4.49"], "ports": [80],
                          "vulns": ["CVE-2021-41773"]},

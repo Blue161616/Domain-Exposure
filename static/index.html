@@ -6,29 +6,41 @@
 <title>Domain Exposure</title>
 <style>
   :root {
-    --bg: #0d1117; --panel: #161b22; --border: #2b333d; --text: #e6edf3;
-    --muted: #8b949e; --accent: #58a6ff; --ink: #0d1117;
-    --b-om: #2ea043; --b-ou: #d29922; --b-tp: #58a6ff;
-    --b-ex: #6e7681; --b-un: #f85149; --b-nr: #484f58;
+    --bg: #0a0e16; --panel: #121826; --panel2: #0e1420; --border: #222c3c; --text: #e6edf3;
+    --muted: #8b95a5; --accent: #3b82f6; --ink: #0a0e16;
+    --b-om: #22c55e; --b-ou: #eab308; --b-tp: #3b82f6;
+    --b-ex: #64748b; --b-un: #ef4444; --b-nr: #8b5cf6;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
+  body { margin: 0; color: var(--text); min-height: 100vh;
+    background:
+      radial-gradient(1100px 460px at 50% -160px, rgba(59,130,246,.18), rgba(10,14,22,0) 70%),
+      linear-gradient(180deg, #0b1020 0%, var(--bg) 100%);
+    background-attachment: fixed;
     font: 14px/1.5 -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
   a { color: var(--accent); }
-  header { display: flex; align-items: center; gap: 16px; padding: 16px 24px;
-    border-bottom: 1px solid var(--border); }
-  header h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
+  header { display: flex; align-items: center; gap: 16px; padding: 18px 28px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(20,28,46,.6), rgba(13,18,30,.2)); }
+  header .brand { display: flex; align-items: center; gap: 13px; }
+  header .logo { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center;
+    justify-content: center; color: #fff; flex: 0 0 auto;
+    background: linear-gradient(145deg, #3b82f6, #6366f1); box-shadow: 0 4px 14px rgba(59,130,246,.35); }
+  header .logo svg { width: 24px; height: 24px; }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: .2px; font-weight: 700; }
   header .sub { color: var(--muted); font-size: 12px; }
   header .spacer { flex: 1; }
-  .auth { font-size: 12px; color: var(--muted); text-align: right; max-width: 360px; }
+  button svg { width: 15px; height: 15px; vertical-align: -3px; margin-right: 5px; }
+  .auth { font-size: 12px; color: var(--muted); max-width: 440px; }
   main { padding: 24px; max-width: 1200px; margin: 0 auto; }
-  .scanbar { display: flex; gap: 8px; margin-bottom: 16px; }
-  .scanbar input, .scanbar select { flex: 1; background: var(--panel); border: 1px solid var(--border);
-    color: var(--text); padding: 10px 12px; border-radius: 6px; font-size: 14px; }
-  .scanbar select { cursor: pointer; }
-  button { background: var(--accent); color: var(--ink); border: 0; padding: 10px 16px;
-    border-radius: 6px; font-weight: 600; cursor: pointer; }
-  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .scanbar { display: flex; gap: 8px; align-items: center; }
+  .scanbar select { width: 250px; background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); padding: 10px 14px; border-radius: 9px; font-size: 14px; cursor: pointer; }
+  button { background: var(--accent); color: #fff; border: 0; padding: 9px 15px;
+    border-radius: 9px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; }
+  #scan { background: linear-gradient(145deg, #3b82f6, #2563eb); box-shadow: 0 3px 10px rgba(59,130,246,.3); }
+  button.ghost { background: rgba(255,255,255,.03); color: var(--text); border: 1px solid var(--border); }
+  button.ghost:hover { border-color: #3a4458; }
   button.sm { padding: 5px 10px; font-size: 12px; font-weight: 500; }
   button:disabled { opacity: .5; cursor: default; }
   .tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
@@ -42,6 +54,8 @@
     text-align: center; border: 1px solid var(--border); border-radius: 50%; margin-right: 8px; font-size: 12px; }
   .panel p { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
   .panel .opt { color: var(--b-tp); font-size: 11px; font-weight: 600; }
+  .panel.fill { display: flex; flex-direction: column; }
+  .panel.fill > textarea { flex: 1 1 auto; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
   textarea { width: 100%; min-height: 72px; background: #010409; border: 1px solid var(--border);
     color: var(--text); border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
@@ -55,28 +69,39 @@
   .live-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
     padding: 16px; margin-bottom: 18px; }
   .live-card ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
-  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 18px; }
-  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
-    cursor: pointer; border-left: 4px solid var(--b-ex); }
-  .tile .n2 { font-size: 24px; font-weight: 700; } .tile .l { font-size: 11px; color: var(--muted);
-    text-transform: uppercase; letter-spacing: .4px; }
-  .tile.active { outline: 2px solid var(--accent); }
-  .tile[data-b="owned_monitored"] { border-left-color: var(--b-om); }
-  .tile[data-b="owned_unmonitored"] { border-left-color: var(--b-ou); }
-  .tile[data-b="trusted_perimeter"] { border-left-color: var(--b-tp); }
-  .tile[data-b="external_hoster"] { border-left-color: var(--b-ex); }
-  .tile[data-b="unattributed"] { border-left-color: var(--b-un); }
-  .tile[data-b="unresolved"] { border-left-color: var(--b-nr); }
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 18px; }
+  .tile { --tc: var(--b-ex); position: relative; display: flex; align-items: center; gap: 13px;
+    background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
+    border-radius: 14px; padding: 15px 16px; cursor: pointer; overflow: hidden;
+    transition: transform .1s ease, border-color .1s ease; }
+  .tile:hover { transform: translateY(-1px); border-color: #3a4458; }
+  .tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tc); }
+  .tile .ic { width: 40px; height: 40px; border-radius: 11px; flex: 0 0 auto; display: flex;
+    align-items: center; justify-content: center; color: var(--tc);
+    background: color-mix(in srgb, var(--tc) 16%, transparent); }
+  .tile .ic svg { width: 20px; height: 20px; }
+  .tile .n2 { font-size: 25px; font-weight: 800; line-height: 1; }
+  .tile .l { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 3px; }
+  .tile.active { outline: 2px solid var(--accent); outline-offset: 0; }
+  .tile[data-b="owned_monitored"] { --tc: var(--b-om); }
+  .tile[data-b="owned_unmonitored"] { --tc: var(--b-ou); }
+  .tile[data-b="trusted_perimeter"] { --tc: var(--b-tp); }
+  .tile[data-b="external_hoster"] { --tc: var(--b-ex); }
+  .tile[data-b="unattributed"] { --tc: var(--b-un); }
+  .tile[data-b="unresolved"] { --tc: var(--b-nr); }
   .sources { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; font-size: 12px; }
-  .src { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+  .src { background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; }
   .src .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .d-ok { background: var(--b-om); } .d-na { background: var(--b-ou); } .d-err { background: var(--b-un); }
   .d-skip { background: var(--b-nr); }
-  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border);
-    border-radius: 8px; overflow: hidden; }
-  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 13px;
+  table { width: 100%; border-collapse: collapse;
+    background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 13px;
     vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  thead th { background: rgba(255,255,255,.02); }
+  th { color: var(--muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; }
+  tbody tr:hover td { background: rgba(255,255,255,.015); }
   tr:last-child td { border-bottom: 0; }
   .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: var(--ink); }
   .pill.owned_monitored { background: var(--b-om); } .pill.owned_unmonitored { background: var(--b-ou); }
@@ -84,7 +109,10 @@
   .pill.unattributed { background: var(--b-un); } .pill.unresolved { background: var(--b-nr); color: var(--text); }
   .muted { color: var(--muted); } .note { color: var(--muted); font-size: 11px; }
   .empty { color: var(--muted); padding: 40px; text-align: center; }
-  code { background: #010409; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  code { display: inline-block; background: #0e1726; border: 1px solid var(--border); padding: 3px 8px;
+    border-radius: 7px; font-size: 12px; color: #cbd5e5; margin: 1px 0; }
+  .pv { display: inline-flex; vertical-align: -3px; margin-right: 7px; }
+  .pv svg { width: 16px; height: 16px; }
   .hidden { display: none; }
   .progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 50; overflow: hidden; }
   .progress .bar { height: 100%; width: 40%; background: var(--accent); border-radius: 0 3px 3px 0;
@@ -104,35 +132,67 @@
     border-radius: 6px; padding: 6px 8px; font-size: 11px; color: var(--text); z-index: 5; transition: opacity .1s; white-space: nowrap; }
   .maplegend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 11px; color: var(--muted); }
   .maplegend .d { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
-  .sw { display: inline-block; padding: 1px 6px; margin: 1px 2px 1px 0; border-radius: 5px; font-size: 11px; border: 1px solid var(--border); }
-  .sw.mde { background: rgba(46,160,67,.15); border-color: rgba(46,160,67,.5); }
-  .sw.ext { background: transparent; color: var(--muted); }
+  .sw { display: inline-block; padding: 2px 8px; margin: 2px 3px 2px 0; border-radius: 7px; font-size: 11px;
+    border: 1px solid var(--border); background: rgba(255,255,255,.02); }
+  .sw.mde { background: rgba(34,197,94,.14); border-color: rgba(34,197,94,.4); color: #7ee2a8; }
+  .sw.ext { background: rgba(255,255,255,.02); color: var(--muted); }
   .vuln { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700;
     background: var(--b-un); color: var(--ink); margin-left: 2px; }
   .ports { color: var(--muted); font-size: 11px; }
   .sw-cell { white-space: nowrap; }
+  .own-tag { font-size: 10px; background: rgba(88,166,255,.15); border: 1px solid rgba(88,166,255,.5);
+    color: #58a6ff; padding: 0 5px; border-radius: 4px; margin-right: 4px; }
+  td code + code, td code + br + code { margin-top: 2px; }
+  .unk { color: #d29922; font-size: 11px; }
+  #filterbar { display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; }
+  .searchwrap { position: relative; flex: 1; max-width: 480px; }
+  .searchwrap .si { position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+    width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
+  #search { width: 100%; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 9px; color: var(--text); padding: 9px 12px 9px 34px; font-size: 13px; }
+  #search:focus { outline: none; border-color: var(--accent); }
+  #filterstatus a { color: #58a6ff; cursor: pointer; }
+  .info { color: var(--muted); cursor: help; font-size: 11px; }
+  @keyframes dxflash {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(88,166,255,0); border-color: var(--border); }
+    30%, 70% { box-shadow: 0 0 0 3px rgba(88,166,255,.55); border-color: #58a6ff; }
+  }
+  #url.flash { animation: dxflash 1.3s ease-in-out 2; }
+  .lnk { color: #58a6ff; cursor: pointer; text-decoration: underline; font-size: 12px; white-space: nowrap; }
+  #cvebar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+  #cvebar input { background: #0b1017; border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 6px 9px; font-size: 12px; }
+  #cve-id { width: 150px; } #cve-prod { width: 180px; } #cve-fixed { width: 180px; }
+  .cv { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-right: 6px; white-space: nowrap; }
+  .cv-vuln { background: var(--b-un); color: var(--ink); }
+  .cv-patched { background: rgba(46,160,67,.2); color: #2ea043; border: 1px solid rgba(46,160,67,.5); }
+  .cv-unknown { background: rgba(210,153,34,.2); color: #d29922; border: 1px solid rgba(210,153,34,.5); }
+  .cv-na { background: transparent; color: var(--muted); border: 1px solid var(--border); }
 </style>
 </head>
 <body>
 <div id="progress" class="progress hidden"><div class="bar"></div></div>
 <header>
-  <div>
-    <h1>Domain Exposure</h1>
-    <div class="sub">One URL in — your external footprint, attributed to what you own and watch.</div>
+  <div class="brand">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+    <div>
+      <h1>Domain Exposure</h1>
+      <div class="sub" id="subtitle">Map your external footprint to what you own and watch.</div>
+    </div>
   </div>
   <div class="spacer"></div>
-  <div class="auth" id="auth">…</div>
-</header>
-<main>
   <div class="scanbar">
     <select id="url" title="Pick a domain discovered from your tenant">
-      <option value="" disabled selected>Load exports or sign in to pick a domain…</option>
+      <option value="" disabled selected>Select a domain…</option>
     </select>
-    <button id="scan">Scan</button>
-    <button id="demo" class="ghost">Demo</button>
-    <button id="export" class="ghost" disabled>Export JSON</button>
-    <button id="toggle-setup" class="ghost hidden" onclick="toggleSetup()">⚙ Setup</button>
+    <button id="scan"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Scan</button>
+    <button id="demo" class="ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Demo</button>
+    <button id="export" class="ghost" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 11l4 4 4-4M5 19h14"/></svg>Export</button>
+    <button id="toggle-setup" class="ghost" onclick="toggleSetup()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 14a1.7 1.7 0 0 0 .3 1.9 2 2 0 1 1-2.8 2.8 1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0A1.7 1.7 0 0 0 7 18.1a2 2 0 1 1-2.8-2.8A1.7 1.7 0 0 0 2.9 12 2 2 0 1 1 2.9 8 1.7 1.7 0 0 0 4.2 5 2 2 0 1 1 7 2.2 1.7 1.7 0 0 0 10 1a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2A2 2 0 1 1 19.8 5 1.7 1.7 0 0 0 21 7.9a2 2 0 1 1 0 4 1.7 1.7 0 0 0-1.6 2.1z"/></svg>Setup</button>
   </div>
+</header>
+<main>
+  <div class="auth" id="auth" style="text-align:right;margin-bottom:12px">…</div>
 
   <div id="setup">
   <div class="tabs">
@@ -144,15 +204,15 @@
 
   <!-- IMPORT MODE -->
   <div id="mode-import">
-    <div class="panel" style="margin-bottom:14px">
-      <h3>Your public domains</h3>
-      <p>Paste your verified domains — one per line (or the <code>Id</code> column from
-        <code>Get-MgDomain</code>). The scan box becomes a picker of these;
-        <code>*.onmicrosoft.com</code> and Microsoft-owned domains are left out.</p>
-      <textarea id="domains-txt" placeholder="blue16.nl&#10;example.com" style="min-height:56px"></textarea>
-      <div class="state" id="state-domains"></div>
-    </div>
     <div class="panels">
+      <div class="panel fill">
+        <h3>Your public domains</h3>
+        <p>Paste your verified domains — one per line (or the <code>Id</code> column from
+          <code>Get-MgDomain</code>). The scan box becomes a picker of these;
+          <code>*.onmicrosoft.com</code> and Microsoft-owned domains are left out.</p>
+        <textarea id="domains-txt" placeholder="blue16.nl&#10;example.com" style="flex:1;min-height:120px"></textarea>
+        <div class="state" id="state-domains"></div>
+      </div>
       <div class="panel">
         <h3><span class="n">1</span>Defender device export</h3>
         <p>Defender portal → <b>Hunting</b> → <b>Advanced hunting</b> → paste the query → <b>Run</b> →
@@ -180,7 +240,7 @@
         <div class="state" id="state-defender-sw"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel fill">
         <h3><span class="n">2</span>Azure public IP addresses</h3>
         <p>Azure portal → <b>Public IP addresses</b> → <b>Export to CSV</b>. Or run the script: Resource
           Graph covers every subscription in one call.</p>
@@ -196,7 +256,7 @@
         <div class="state" id="state-azure"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel fill">
         <h3><span class="n">3</span>Entra trusted locations <span class="opt">— optional</span></h3>
         <p>Entra admin centre → <b>Protection</b> → <b>Conditional Access</b> → <b>Named locations</b>, or
           run the script. A trusted location is your org declaring <b>this public range is ours</b>.</p>
@@ -210,14 +270,6 @@
           <code>Policy.Read.All</code> — Global Reader or Security Reader carries it. Raw Graph JSON works too.</p>
         <textarea id="entra-csv" placeholder="…or paste the CSV, or the Graph JSON, here"></textarea>
         <div class="state" id="state-entra"></div>
-      </div>
-
-      <div class="panel" style="display:flex;flex-direction:column;justify-content:center">
-        <h3>How attribution works</h3>
-        <p>Load either file, or both — both together is what produces the coverage answer. Defender lists
-          devices it monitors; Azure lists addresses it issued; the trusted ranges are your ownership claim.
-          Each discovered IP is matched against all three.</p>
-        <p class="note">Nothing is uploaded or stored — parsing happens per run and results live in memory only.</p>
       </div>
     </div>
   </div>
@@ -260,6 +312,23 @@
 
   <div class="tiles" id="tiles"></div>
   <div class="sources" id="sources"></div>
+  <div id="filterbar" class="hidden">
+    <div class="searchwrap">
+      <svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+      <input id="search" placeholder="Search host, IP, software, version, port, owner…" autocomplete="off" spellcheck="false" />
+    </div>
+    <a class="lnk" onclick="toggleCve()">CVE / version check</a>
+    <span id="filterstatus" class="note"></span>
+  </div>
+  <div id="cvebar" class="hidden">
+    <input id="cve-id" placeholder="CVE id — optional" autocomplete="off" spellcheck="false" />
+    <input id="cve-prod" placeholder="Product (IIS, nginx, Apache…)" autocomplete="off" spellcheck="false" />
+    <input id="cve-fixed" placeholder="Fixed-in version (e.g. 10.0.19042)" autocomplete="off" spellcheck="false" />
+    <button class="ghost sm" onclick="runCheck()">Check</button>
+    <button class="ghost sm" onclick="clearCheck()">Clear</button>
+    <label class="note" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="cve-affected" onchange="if(RUN)renderTable()"> only affected</label>
+    <span id="cve-status" class="note"></span>
+  </div>
   <div id="mapwrap" class="hidden">
     <div class="maphdr">Where the IPs resolve <span class="note">— geolocated via ip-api.com (external lookup); approximate</span></div>
     <div id="map"></div>
@@ -286,7 +355,28 @@ const BUCKET_COLOR = {
   external_hoster: "#6e7681", unattributed: "#f85149", unresolved: "#484f58",
 };
 const SHOW_MAP = false;  // world map hidden for now — code kept for later
-let RUN = null, FILTER = null, MODE = "import", SNIPS = {}, DOMAINS = [];
+
+const TILE_ICONS = {
+  owned_monitored: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  owned_unmonitored: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/></svg>',
+  trusted_perimeter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
+  external_hoster: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h6"/></svg>',
+  unattributed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.01"/></svg>',
+  unresolved: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.3 2.4c-.8.3-1.3 1-1.3 1.8M12 17v.01"/></svg>',
+};
+const MS_LOGO = '<svg viewBox="0 0 24 24"><rect x="2" y="2" width="9.2" height="9.2" fill="#f25022"/><rect x="12.8" y="2" width="9.2" height="9.2" fill="#7fba00"/><rect x="2" y="12.8" width="9.2" height="9.2" fill="#00a4ef"/><rect x="12.8" y="12.8" width="9.2" height="9.2" fill="#ffb900"/></svg>';
+const SERVER_GLYPH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>';
+function cloudGlyph(c) { return `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .4-8 6 6 0 0 0-11.5-1.3A3.5 3.5 0 0 0 6.5 18z"/></svg>`; }
+function providerIcon(name) {
+  const n = (name || "").toLowerCase();
+  if (/microsoft|azure/.test(n)) return MS_LOGO;
+  if (/amazon|aws/.test(n)) return cloudGlyph("#ff9900");
+  if (/cloudflare/.test(n)) return cloudGlyph("#f6821f");
+  if (/google/.test(n)) return cloudGlyph("#4285f4");
+  if (!n || n === "unknown") return SERVER_GLYPH;
+  return cloudGlyph("#8b95a5");
+}
+let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [];
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
 function normDomain(s) {
@@ -329,6 +419,11 @@ function setMode(m) {
   document.getElementById("mode-live").classList.toggle("hidden", m !== "live");
 }
 function toggleSetup() { document.getElementById("setup").classList.toggle("hidden"); }
+function flashPicker() {
+  const el = document.getElementById("url");
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");  // restart the animation
+  setTimeout(() => el.classList.remove("flash"), 2600);
+}
 
 async function loadSnippets() {
   try { SNIPS = await (await fetch("/api/snippets")).json(); } catch (e) { SNIPS = {}; }
@@ -365,8 +460,13 @@ async function refreshAuth() {
     top.innerHTML = `Signed in: ${me.account} · <a href="/auth/logout">sign out</a>`;
     live.innerHTML = `✓ Signed in as <b>${me.account}</b> · <a href="/auth/logout">sign out</a>`;
     live.classList.add("ok");
-    loadLiveDomains();
+    await loadLiveDomains();
     loadLiveSources();
+    if (localStorage.getItem("dx_signin_return")) {  // just came back from sign-in
+      localStorage.removeItem("dx_signin_return");
+      setMode("live");            // stay on the app-registration tab
+      flashPicker();              // draw the eye to the now-filled domain picker
+    }
   } else {
     top.innerHTML = 'Import mode. Use <b>Pull live</b> to sign in.';
     live.textContent = "Not signed in — enter a Client ID and sign in.";
@@ -382,6 +482,7 @@ function signIn() {
   if (tid) localStorage.setItem("dx_tenant", tid); else localStorage.removeItem("dx_tenant");
   const q = new URLSearchParams({ client_id: cid });
   if (tid) q.set("tenant", tid);
+  localStorage.setItem("dx_signin_return", "1");  // return to the live tab + flash the picker
   location.href = "/auth/login?" + q.toString();
 }
 
@@ -391,6 +492,7 @@ function connectAzure() {
   if (!cid) { document.getElementById("live-auth").textContent = "Enter the Client ID and sign in first."; return; }
   const q = new URLSearchParams({ client_id: cid, azure: "1" });
   if (tid) q.set("tenant", tid);
+  localStorage.setItem("dx_signin_return", "1");  // return to the live tab + flash the picker
   location.href = "/auth/login?" + q.toString();
 }
 
@@ -414,7 +516,11 @@ async function scan(url) {
     const r = await fetch("/api/scan", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
     const run = await r.json();
     if (run.error) { document.getElementById("result").innerHTML = `<div class="empty">${run.error}</div>`; return; }
-    RUN = run; FILTER = null; document.getElementById("export").disabled = false;
+    RUN = run; FILTER = null; SEARCH = ""; CHECK = null;
+    const sb = document.getElementById("search"); if (sb) sb.value = "";
+    const ca = document.getElementById("cve-affected"); if (ca) ca.checked = false;
+    const cs = document.getElementById("cve-status"); if (cs) cs.textContent = "";
+    document.getElementById("export").disabled = false;
     document.getElementById("setup").classList.add("hidden");
     document.getElementById("toggle-setup").classList.remove("hidden");
     render();
@@ -427,9 +533,13 @@ async function scan(url) {
 
 function render() {
   const s = RUN.summary;
+  document.getElementById("filterbar").classList.remove("hidden");
+  document.getElementById("subtitle").textContent =
+    `${(RUN.apexes && RUN.apexes[0]) || RUN.apex || ""} · ${RUN.demo ? "Demo inventory" : "Live asset inventory"}`;
   document.getElementById("tiles").innerHTML = BUCKETS.map(([k, label]) =>
     `<div class="tile ${FILTER===k?'active':''}" data-b="${k}" onclick="setFilter('${k}')">
-       <div class="n2">${s.buckets[k]||0}</div><div class="l">${label}</div></div>`).join("");
+       <div class="ic">${TILE_ICONS[k] || ""}</div>
+       <div><div class="n2">${s.buckets[k]||0}</div><div class="l">${label}</div></div></div>`).join("");
   const m = MODES[RUN.source_mode] || MODES.public;
   const modeChip = `<div class="src" style="border-color:${m[1]};border-width:2px"><span class="dot" style="background:${m[1]}"></span><b>Data source:</b> ${m[0]}</div>`;
   document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(sourceChip).join("")
@@ -508,44 +618,192 @@ async function loadLiveSources() {
     box.innerHTML = r.sources.map(sourceChip).join("") || '<span class="note">No sources returned.</span>';
   } catch (e) { box.innerHTML = '<span class="note">Could not check live sources.</span>'; }
 }
-function softwareCell(rec) {
-  const chips = [];
-  (rec.mde_software || []).forEach(s => chips.push(`<span class="sw mde" title="Defender inventory">${s}</span>`));
-  (rec.software || []).forEach(s => chips.push(`<span class="sw ext" title="Shodan — external view">${s}</span>`));
-  let html = chips.length ? chips.join("") : '<span class="muted">—</span>';
-  if ((rec.vulns || []).length) html += `<span class="vuln" title="${(rec.vulns || []).join(", ")}">${rec.vulns.length} CVE</span>`;
-  if ((rec.ports || []).length) html += ` <span class="ports">· ports ${rec.ports.join(", ")}</span>`;
+// ── assets: one row per host (with its IPs), plus owned IPs that resolve from
+//    no hostname. Columns answer who runs the server and who runs the DNS. ─────
+const WEB_PORTS = new Set([80, 443, 8080, 8443, 8000, 8008, 8888, 4443, 3000, 5000, 8081, 8082, 9443, 9000]);
+function hasWebPort(a) { return a.ips.some(r => (r.ports || []).some(p => WEB_PORTS.has(p))); }
+
+function buildAssets() {
+  const used = new Set(), assets = [];
+  RUN.hosts.forEach(h => {
+    if (!(h.ips || []).length) return;  // unresolved handled separately
+    const ips = h.ips.map(ip => RUN.ip_records[ip]).filter(Boolean);
+    ips.forEach(r => used.add(r.ip));
+    assets.push({ host: h.hostname, via: h.discovered_via, dns: h.dns_provider || "", ips });
+  });
+  Object.values(RUN.ip_records).forEach(r => {
+    if (!used.has(r.ip)) assets.push({ host: "", via: "", dns: "", ips: [r] });  // owned, no hostname
+  });
+  // A hostname is a web property even if Shodan saw no ports (unknown, not absent);
+  // a bare IP with no web port (RDP-only, or nothing) is not web exposure — drop it.
+  return assets.filter(a => a.host || hasWebPort(a));
+}
+function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
+function assetBuckets(a) { return new Set(a.ips.map(r => r.bucket)); }
+
+function hostedAt(rec) {
+  if (rec.azure_resource_id || /azure|microsoft/i.test(rec.asn_provider || "")) return "Microsoft Azure";
+  if (rec.asn_provider) return rec.asn_provider;
+  if (rec.geo_org) return rec.geo_org;
+  return "unknown";
+}
+function serverHostCell(a) {
+  // Who runs the server/IP — plus, for your own Azure resources, the owner tag
+  // or subscription (the team to chase for a patch).
+  const names = [...new Set(a.ips.map(hostedAt))];
+  let html = `<span class="pv">${providerIcon(names[0])}</span>` + (names.join(" · ") || '<span class="muted">unknown</span>');
+  const tags = [...new Set(a.ips.map(r => r.azure_owner_tag || r.azure_subscription_name).filter(Boolean))];
+  if (tags.length) html += ` <span class="own-tag" title="Azure owner tag / subscription — who manages it">${tags.join(", ")}</span>`;
   return html;
+}
+function dnsCell(a) {
+  if (a.dns) return a.dns;
+  return a.host ? '<span class="unk" title="authoritative nameservers not resolved">unknown</span>'
+                : '<span class="muted">—</span>';
+}
+function monitoredCell(a) {
+  const devs = [...new Set(a.ips.filter(r => r.mde_device)
+    .map(r => `✓ ${r.mde_device}${r.mde_os ? ` · <span class="note">${r.mde_os}</span>` : ""}`))];
+  return devs.length ? devs.join("<br>") : '<span class="muted">no</span>';
+}
+function assetSoftwareCell(a) {
+  const mde = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
+  const ext = [...new Set(a.ips.flatMap(r => r.software || []))];
+  const vulns = [...new Set(a.ips.flatMap(r => r.vulns || []))];
+  const ports = [...new Set(a.ips.flatMap(r => r.ports || []))].sort((x, y) => x - y);
+  const chips = [];
+  mde.forEach(s => chips.push(`<span class="sw mde" title="Defender inventory">${s}</span>`));
+  ext.forEach(s => chips.push(`<span class="sw ext" title="Shodan — external view">${s}</span>`));
+  let html = chips.length ? chips.join("")
+    : '<span class="unk" title="no software or version seen — cannot rule out CVEs">version unknown</span>';
+  if (vulns.length) html += `<span class="vuln" title="${vulns.join(", ")}">${vulns.length} CVE</span>`;
+  if (ports.length) html += ` <span class="ports">· ports ${ports.join(", ")}</span>`;
+  return html;
+}
+
+function assetHaystack(a) {
+  const parts = [a.host, a.dns];
+  a.ips.forEach(r => {
+    parts.push(r.ip, hostedAt(r), r.azure_owner_tag, r.azure_subscription_name, r.named_location, r.mde_device);
+    (r.mde_software || []).forEach(s => parts.push(s));
+    (r.software || []).forEach(s => parts.push(s));
+    (r.vulns || []).forEach(v => parts.push(v));
+    (r.ports || []).forEach(p => parts.push(String(p)));
+  });
+  return parts.filter(Boolean).join(" ").toLowerCase();
+}
+
+const CVLABEL = { vuln: "Vulnerable", patched: "Patched", unknown: "Unknown", na: "n/a" };
+function verParts(v) { return String(v || "").split(/[^0-9]+/).filter(Boolean).map(Number); }
+function cmpVer(a, b) {
+  const pa = verParts(a), pb = verParts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x < y) return -1;
+    if (x > y) return 1;
+  }
+  return 0;
+}
+function labelVersion(label) {
+  const m = String(label).match(/(\d+(?:[._]\d+)+|\d+)\s*$/);
+  return m ? m[0].replace(/_/g, ".") : "";
+}
+function checkAsset(a) {
+  const prod = CHECK.product.toLowerCase();
+  const sw = [...new Set(a.ips.flatMap(r => [...(r.mde_software || []), ...(r.software || [])]))];
+  const hasInventory = a.ips.some(r => (r.mde_software || []).length);
+  const matches = sw.filter(s => s.toLowerCase().includes(prod));
+  if (matches.length) {
+    let sawVersion = false;
+    for (const s of matches) {
+      const v = labelVersion(s);
+      if (!v) continue;
+      sawVersion = true;
+      if (cmpVer(v, CHECK.fixed) < 0) return { state: "vuln", detail: `${s} < ${CHECK.fixed}` };
+    }
+    return sawVersion ? { state: "patched", detail: `${matches[0]} ≥ ${CHECK.fixed}` }
+                      : { state: "unknown", detail: `${matches[0]} — version unknown` };
+  }
+  return hasInventory ? { state: "na", detail: "product not in Defender inventory" }
+                      : { state: "unknown", detail: "no software inventory — cannot rule out" };
+}
+function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
+function runCheck() {
+  const prod = document.getElementById("cve-prod").value.trim();
+  const fixed = document.getElementById("cve-fixed").value.trim();
+  if (!prod || !fixed) { document.getElementById("cve-status").textContent = "Enter a product and a fixed-in version."; return; }
+  CHECK = { cve: document.getElementById("cve-id").value.trim(), product: prod, fixed };
+  renderTable();
+}
+function clearCheck() {
+  CHECK = null;
+  document.getElementById("cve-affected").checked = false;
+  document.getElementById("cve-status").textContent = "";
+  renderTable();
 }
 
 function renderTable() {
   const rows = [];
-  Object.values(RUN.ip_records).forEach(rec => {
-    if (FILTER && rec.bucket !== FILTER) return;
-    const hosts = hostsFor(rec.ip).join("<br>") || '<span class="muted">—</span>';
-    let owner = rec.azure_resource_id ? `Azure${rec.azure_subscription?` · ${rec.azure_subscription}`:""}`
-      : rec.named_location ? `Named location: ${rec.named_location}`
-      : rec.asn_provider ? rec.asn_provider : '<span class="muted">unknown</span>';
-    const mon = rec.mde_device
-      ? `✓ ${rec.mde_device}${rec.mde_os ? ` · <span class="note">${rec.mde_os}</span>` : ""}`
-      : '<span class="muted">—</span>';
-    rows.push(`<tr><td>${hosts}</td><td><code>${rec.ip}</code></td>
-      <td><span class="pill ${rec.bucket}">${rec.bucket_label}</span></td>
-      <td>${owner}</td><td>${mon}</td><td class="sw-cell">${softwareCell(rec)}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
+  let shown = 0;
+  const checkOn = !!CHECK;
+  const tally = { vuln: 0, patched: 0, unknown: 0, na: 0 };
+  const onlyAff = checkOn && document.getElementById("cve-affected").checked;
+  buildAssets().forEach(a => {
+    if (FILTER && !assetBuckets(a).has(FILTER)) return;
+    if (SEARCH && !assetHaystack(a).includes(SEARCH)) return;
+    let pill = "";
+    if (checkOn) {
+      const v = checkAsset(a); tally[v.state]++;
+      if (onlyAff && (v.state === "patched" || v.state === "na")) return;
+      pill = `<span class="cv cv-${v.state}" title="${(v.detail || "").replace(/"/g, "&quot;")}">${CVLABEL[v.state]}</span>`;
+    }
+    shown++;
+    const notes = [...new Set(a.ips.flatMap(r => r.notes || []))].join(" · ");
+    const info = notes ? ` <span class="info" title="${notes.replace(/"/g, "&quot;")}">ⓘ</span>` : "";
+    const host = pill + (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info;
+    const ipcell = a.ips.map(r => `<code>${r.ip}</code>`).join("<br>") || '<span class="muted">—</span>';
+    rows.push(`<tr><td>${host}</td><td>${ipcell}</td>
+      <td>${serverHostCell(a)}</td><td>${dnsCell(a)}</td><td>${monitoredCell(a)}</td>
+      <td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);
   });
   if (!FILTER || FILTER === "unresolved") {
-    RUN.hosts.filter(h => !(h.ips||[]).length).forEach(h => {
-      rows.push(`<tr><td>${h.hostname}</td><td class="muted">—</td>
-        <td><span class="pill unresolved">Unresolved</span></td>
+    RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
+      if (SEARCH && !h.hostname.toLowerCase().includes(SEARCH)) return;
+      shown++;
+      rows.push(`<tr><td>${h.hostname} <span class="info" title="no A/AAAA record (${h.discovered_via})">ⓘ</span></td>
         <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>
-        <td class="note">no A/AAAA record (${h.discovered_via})</td></tr>`);
+        <td class="muted">—</td><td class="muted">—</td></tr>`);
     });
   }
-  const body = rows.length ? rows.join("") : `<tr><td colspan="7" class="empty">No assets in this bucket.</td></tr>`;
+  const body = rows.length ? rows.join("") : `<tr><td colspan="6" class="empty">No assets match.</td></tr>`;
   document.getElementById("result").innerHTML = `<table><thead><tr>
-    <th>Hostname</th><th>IP</th><th>Bucket</th><th>Owner / provider</th><th>MDE device</th>
-    <th title="Device inventory (Defender) + external view (Shodan)">Software</th><th>Note</th>
+    <th>Asset</th><th>IP addresses</th><th title="Who runs the server / IP network">Hosting</th>
+    <th title="DNS operator, from the authoritative nameservers">DNS</th><th>Monitoring</th>
+    <th title="Device inventory (Defender) + external view (Shodan)">Detected software</th>
     </tr></thead><tbody>${body}</tbody></table>`;
+  if (checkOn) {
+    const lbl = CHECK.cve ? CHECK.cve + " · " : "";
+    document.getElementById("cve-status").innerHTML =
+      `${lbl}<b>${CHECK.product}</b> &lt; ${CHECK.fixed} — ${tally.vuln} vulnerable · ${tally.unknown} unknown · ${tally.patched} patched · ${tally.na} n/a`;
+  }
+  updateFilterStatus(shown);
+}
+function updateFilterStatus(shown) {
+  const el = document.getElementById("filterstatus");
+  if (!el) return;
+  if (FILTER || SEARCH) {
+    const bits = [];
+    if (FILTER) bits.push(`bucket “${(BUCKETS.find(b => b[0] === FILTER) || [FILTER, FILTER])[1]}”`);
+    if (SEARCH) bits.push(`“${SEARCH}”`);
+    el.innerHTML = `${shown} asset${shown === 1 ? "" : "s"} · ${bits.join(" + ")} · <a onclick="clearFilters()">clear</a>`;
+  } else {
+    el.textContent = `${shown} asset${shown === 1 ? "" : "s"}`;
+  }
+}
+function clearFilters() {
+  FILTER = null; SEARCH = "";
+  const sb = document.getElementById("search"); if (sb) sb.value = "";
+  render();
 }
 
 document.getElementById("scan").onclick = () => { const v = document.getElementById("url").value; if (v) scan(v); };
@@ -557,6 +815,10 @@ wireFile("defender-file", "defender-csv", "state-defender", "Defender");
 wireFile("defender-sw-file", "defender-sw-csv", "state-defender-sw", "Software");
 wireFile("azure-file", "azure-csv", "state-azure", "Azure");
 wireFile("entra-file", "entra-csv", "state-entra", "Entra");
+document.getElementById("search").addEventListener("input", e => {
+  SEARCH = e.target.value.trim().toLowerCase();
+  if (RUN) renderTable();
+});
 updateScanEnabled(); loadSnippets(); refreshAuth();
 </script>
 </body>

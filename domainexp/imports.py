@@ -33,8 +33,11 @@ MDE_SOFTWARE_KQL = """DeviceTvmSoftwareInventory
 AZURE_PS = (
     'Search-AzGraph -First 1000 -Query "Resources '
     "| where type =~ 'microsoft.network/publicipaddresses' "
+    "| join kind=leftouter (ResourceContainers "
+    "| where type =~ 'microsoft.resources/subscriptions' "
+    "| project subscriptionId, subscriptionName = name) on subscriptionId "
     "| project name, ipAddress = tostring(properties.ipAddress), "
-    "sku = tostring(sku.name), "
+    "sku = tostring(sku.name), owner = tostring(tags['owner']), subscriptionName, "
     "associatedTo = tostring(split(tostring(properties.ipConfiguration.id), '/')[8])\" "
     "| Export-Csv -NoTypeInformation -Path azure-public-ips.csv"
 )
@@ -173,7 +176,9 @@ def parse_azure(text: str):
         res_name = _first(row, "name") or "azure"
         out[ip] = {
             "resource_id": res_name,
-            "subscription": "",
+            "subscription": _first(row, "subscriptionid", "subscription"),
+            "subscription_name": _first(row, "subscriptionname", "subscription"),
+            "owner_tag": _first(row, "owner", "ownertag"),
             "name": res_name,
             "sku": _first(row, "sku"),
             "associated": _first(row, "associatedto"),
