@@ -29,6 +29,54 @@ _KQL = (
 )
 
 
+_SOFTWARE_NAME = "mde_software"
+_SOFTWARE_KQL = (
+    "DeviceTvmSoftwareInventory "
+    "| project DeviceName, SoftwareVendor, SoftwareName, SoftwareVersion"
+)
+
+
+def fetch_mde_software(token, timeout=90):
+    """Defender TVM software inventory → ({lower-case device: [labels]}, SourceResult).
+
+    Needs Defender Vulnerability Management; without it the hunting table is
+    unavailable and the result is empty with the reason (never a false pass)."""
+    if not token:
+        return {}, SourceResult(_SOFTWARE_NAME, SourceStatus.NOT_AUTHORISED, "no Graph token — not signed in")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    out: dict[str, list[str]] = {}
+    try:
+        resp = requests.post(_ENDPOINT, headers=headers, json={"query": _SOFTWARE_KQL}, timeout=timeout)
+        if resp.status_code in (401, 403):
+            return {}, SourceResult(
+                _SOFTWARE_NAME, SourceStatus.NOT_AUTHORISED,
+                f"ThreatHunting.Read.All / TVM access required (HTTP {resp.status_code})",
+            )
+        if resp.status_code != 200:
+            return {}, SourceResult(
+                _SOFTWARE_NAME, SourceStatus.ERROR, f"HTTP {resp.status_code}: {resp.text[:200]}"
+            )
+        rows = resp.json().get("results") or resp.json().get("Results") or []
+        for row in rows:
+            dev = (row.get("DeviceName") or "").lower()
+            sname = row.get("SoftwareName") or ""
+            if not dev or not sname:
+                continue
+            vendor = (row.get("SoftwareVendor") or "")
+            ver = (row.get("SoftwareVersion") or "")
+            label = " ".join(x for x in [vendor.title() if vendor else "", sname, ver] if x).strip()
+            out.setdefault(dev, [])
+            if label and label not in out[dev]:
+                out[dev].append(label)
+        return out, SourceResult(_SOFTWARE_NAME, SourceStatus.OK, count=len(out))
+    except requests.RequestException as exc:
+        return out, SourceResult(_SOFTWARE_NAME, SourceStatus.ERROR, str(exc))
+
+
 def fetch_mde_internet_facing(token, timeout=90):
     """Return ({ip: {device, onboarding, health, os}}, SourceResult)."""
     if not token:

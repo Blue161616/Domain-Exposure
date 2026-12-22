@@ -75,3 +75,40 @@ def classify_ip(ip: str) -> tuple[str | None, bool]:
         if addr.version == network.version and addr in network:
             return provider, is_cdn
     return None, False
+
+
+# Owner/ASN substring → provider name, used when no curated CIDR matched. The
+# owner text comes from the geo lookup (ip-api 'as' + 'org'), so this adds no
+# network call. Order matters — more specific markers first.
+_OWNER_MARKERS: list[tuple[str, str]] = [
+    ("azure", "Microsoft Azure"),
+    ("microsoft", "Microsoft"),
+    ("msn-as", "Microsoft"),
+    ("amazon", "Amazon AWS"),
+    ("aws", "Amazon AWS"),
+    ("google", "Google Cloud"),
+    ("cloudflare", "Cloudflare"),
+    ("akamai", "Akamai"),
+    ("fastly", "Fastly"),
+    ("digitalocean", "DigitalOcean"),
+    ("digital ocean", "DigitalOcean"),
+    ("oracle", "Oracle Cloud"),
+    ("alibaba", "Alibaba Cloud"),
+    ("tencent", "Tencent Cloud"),
+    ("hetzner", "Hetzner"),
+    ("ovh", "OVH"),
+    ("linode", "Linode"),
+    ("github", "GitHub"),
+]
+
+
+def provider_from_owner(asn: str, org: str) -> str:
+    """Best-effort provider name from the network owner/ASN string (no lookup).
+
+    Honest-by-design: this says who hosts the IP (the network owner), not that
+    the tenant owns it. Returns '' when nothing well-known matches."""
+    hay = f"{asn or ''} {org or ''}".lower()
+    for marker, name in _OWNER_MARKERS:
+        if marker in hay:
+            return name
+    return ""

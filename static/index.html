@@ -104,6 +104,12 @@
     border-radius: 6px; padding: 6px 8px; font-size: 11px; color: var(--text); z-index: 5; transition: opacity .1s; white-space: nowrap; }
   .maplegend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 11px; color: var(--muted); }
   .maplegend .d { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .sw { display: inline-block; padding: 1px 6px; margin: 1px 2px 1px 0; border-radius: 5px; font-size: 11px; border: 1px solid var(--border); }
+  .sw.mde { background: rgba(46,160,67,.15); border-color: rgba(46,160,67,.5); }
+  .sw.ext { background: transparent; color: var(--muted); }
+  .vuln { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700;
+    background: var(--b-un); color: var(--ink); margin-left: 2px; }
+  .ports { color: var(--muted); font-size: 11px; margin-top: 3px; }
 </style>
 </head>
 <body>
@@ -161,6 +167,16 @@
           file” into a coverage gap that does not exist.</p>
         <textarea id="defender-csv" placeholder="…or paste the Defender CSV here"></textarea>
         <div class="state" id="state-defender"></div>
+        <div class="row" style="margin-top:10px">
+          <input type="file" accept=".csv,text/csv" id="defender-sw-file" />
+          <button class="ghost sm" onclick="copySnip('mde_software_kql')">⧉ Copy KQL</button>
+          <button class="ghost sm" onclick="toggleSnip('mde_software_kql')">Show KQL</button>
+          <span class="opt">software inventory — optional</span>
+        </div>
+        <pre class="snip hidden" id="snip-mde_software_kql"></pre>
+        <p class="note">Installed software per device (needs Defender Vulnerability Management) — shown against monitored IPs.</p>
+        <textarea id="defender-sw-csv" placeholder="…or paste the software-inventory CSV here"></textarea>
+        <div class="state" id="state-defender-sw"></div>
       </div>
 
       <div class="panel">
@@ -220,8 +236,11 @@
         <button id="live-signin" onclick="signIn()">Sign in and pull live</button>
         <button class="ghost" id="live-azure" onclick="connectAzure()"
                 title="Azure Resource Manager is a separate token audience — consent to it once">Connect Azure (Reader)</button>
+        <button class="ghost" id="live-recheck" onclick="loadLiveSources()"
+                title="Pull the live sources once to show their status">Check sources</button>
       </div>
       <div class="state" id="live-auth" style="margin-top:12px">…</div>
+      <div class="sources" id="live-sources" style="margin-top:12px"></div>
       <ul>
         <li>Single-tenant app registration, delegated flow. Sign in as a user with <b>Global Reader</b>.
           Register <code>http://127.0.0.1:5057/auth/callback</code> as a redirect URI.</li>
@@ -265,6 +284,7 @@ const BUCKET_COLOR = {
   owned_monitored: "#2ea043", owned_unmonitored: "#d29922", trusted_perimeter: "#58a6ff",
   external_hoster: "#6e7681", unattributed: "#f85149", unresolved: "#484f58",
 };
+const SHOW_MAP = false;  // world map hidden for now — code kept for later
 let RUN = null, FILTER = null, MODE = "import", SNIPS = {}, DOMAINS = [];
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
@@ -345,6 +365,7 @@ async function refreshAuth() {
     live.innerHTML = `✓ Signed in as <b>${me.account}</b> · <a href="/auth/logout">sign out</a>`;
     live.classList.add("ok");
     loadLiveDomains();
+    loadLiveSources();
   } else {
     top.innerHTML = 'Import mode. Use <b>Pull live</b> to sign in.';
     live.textContent = "Not signed in — enter a Client ID and sign in.";
@@ -375,6 +396,7 @@ function connectAzure() {
 function gatherImports() {
   return {
     defender: document.getElementById("defender-csv").value,
+    defender_software: document.getElementById("defender-sw-csv").value,
     azure: document.getElementById("azure-csv").value,
     entra: document.getElementById("entra-csv").value,
   };
@@ -409,11 +431,8 @@ function render() {
        <div class="n2">${s.buckets[k]||0}</div><div class="l">${label}</div></div>`).join("");
   const m = MODES[RUN.source_mode] || MODES.public;
   const modeChip = `<div class="src" style="border-color:${m[1]};border-width:2px"><span class="dot" style="background:${m[1]}"></span><b>Data source:</b> ${m[0]}</div>`;
-  document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(src => {
-    const cls = src.status === "ok" ? "d-ok" : src.status === "not_authorised" ? "d-na" : src.status === "skipped" ? "d-skip" : "d-err";
-    const detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
-    return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}</div>`;
-  }).join("") + `<div class="src">apex${RUN.apexes.length>1?'es':''}: ${RUN.apexes.join(", ")||RUN.apex}</div>`;
+  document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(sourceChip).join("")
+    + `<div class="src">apex${RUN.apexes.length>1?'es':''}: ${RUN.apexes.join(", ")||RUN.apex}</div>`;
   renderTable();
   drawMap();
 }
@@ -423,6 +442,7 @@ function hostsFor(ip) { return RUN.hosts.filter(h => (h.ips||[]).includes(ip)).m
 let _world = null, _worldFailed = false;
 async function drawMap() {
   const wrap = document.getElementById("mapwrap");
+  if (!SHOW_MAP) { wrap.classList.add("hidden"); return; }
   const el = document.getElementById("map");
   const leg = document.getElementById("maplegend");
   const pts = Object.values(RUN.ip_records).filter(r => r.lat != null && r.lon != null);
@@ -473,6 +493,30 @@ async function drawMap() {
   }).join("");
 }
 
+function sourceChip(src) {
+  const cls = src.status === "ok" ? "d-ok" : src.status === "not_authorised" ? "d-na" : src.status === "skipped" ? "d-skip" : "d-err";
+  const detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
+  return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}</div>`;
+}
+async function loadLiveSources() {
+  const box = document.getElementById("live-sources");
+  box.innerHTML = '<span class="note">Checking live sources…</span>';
+  try {
+    const r = await (await fetch("/api/sources")).json();
+    if (!r.signed_in) { box.innerHTML = ""; return; }
+    box.innerHTML = r.sources.map(sourceChip).join("") || '<span class="note">No sources returned.</span>';
+  } catch (e) { box.innerHTML = '<span class="note">Could not check live sources.</span>'; }
+}
+function softwareCell(rec) {
+  const chips = [];
+  (rec.mde_software || []).forEach(s => chips.push(`<span class="sw mde" title="Defender inventory">${s}</span>`));
+  (rec.software || []).forEach(s => chips.push(`<span class="sw ext" title="Shodan — external view">${s}</span>`));
+  let html = chips.length ? chips.join("") : '<span class="muted">—</span>';
+  if ((rec.vulns || []).length) html += `<span class="vuln" title="${(rec.vulns || []).join(", ")}">${rec.vulns.length} CVE</span>`;
+  if ((rec.ports || []).length) html += `<div class="ports">ports ${rec.ports.join(", ")}</div>`;
+  return html;
+}
+
 function renderTable() {
   const rows = [];
   Object.values(RUN.ip_records).forEach(rec => {
@@ -486,19 +530,20 @@ function renderTable() {
       : '<span class="muted">—</span>';
     rows.push(`<tr><td>${hosts}</td><td><code>${rec.ip}</code></td>
       <td><span class="pill ${rec.bucket}">${rec.bucket_label}</span></td>
-      <td>${owner}</td><td>${mon}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
+      <td>${owner}</td><td>${mon}</td><td>${softwareCell(rec)}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
   });
   if (!FILTER || FILTER === "unresolved") {
     RUN.hosts.filter(h => !(h.ips||[]).length).forEach(h => {
       rows.push(`<tr><td>${h.hostname}</td><td class="muted">—</td>
         <td><span class="pill unresolved">Unresolved</span></td>
-        <td class="muted">—</td><td class="muted">—</td>
+        <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>
         <td class="note">no A/AAAA record (${h.discovered_via})</td></tr>`);
     });
   }
-  const body = rows.length ? rows.join("") : `<tr><td colspan="6" class="empty">No assets in this bucket.</td></tr>`;
+  const body = rows.length ? rows.join("") : `<tr><td colspan="7" class="empty">No assets in this bucket.</td></tr>`;
   document.getElementById("result").innerHTML = `<table><thead><tr>
-    <th>Hostname</th><th>IP</th><th>Bucket</th><th>Owner / provider</th><th>MDE device</th><th>Note</th>
+    <th>Hostname</th><th>IP</th><th>Bucket</th><th>Owner / provider</th><th>MDE device</th>
+    <th title="Device inventory (Defender) + external view (Shodan)">Software</th><th>Note</th>
     </tr></thead><tbody>${body}</tbody></table>`;
 }
 
@@ -508,6 +553,7 @@ document.getElementById("url").addEventListener("change", updateScanEnabled);
 document.getElementById("domains-txt").addEventListener("input", e => setDomains(parseDomainsText(e.target.value)));
 document.getElementById("export").onclick = () => { if (RUN) location.href = `/api/scan/${RUN.id}/export`; };
 wireFile("defender-file", "defender-csv", "state-defender", "Defender");
+wireFile("defender-sw-file", "defender-sw-csv", "state-defender-sw", "Software");
 wireFile("azure-file", "azure-csv", "state-azure", "Azure");
 wireFile("entra-file", "entra-csv", "state-entra", "Entra");
 updateScanEnabled(); loadSnippets(); refreshAuth();

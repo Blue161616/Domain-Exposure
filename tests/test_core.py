@@ -2,11 +2,12 @@
 parsing, import parsers, and the demo run. No network is touched."""
 from __future__ import annotations
 
-from domainexp.asn import classify_ip
+from domainexp.asn import classify_ip, provider_from_owner
 from domainexp.classify import attribute_ip, build_trusted_networks
 from domainexp.discovery.apex import registrable_domain
 from domainexp.discovery.subfinder import parse_output
-from domainexp.imports import parse_azure, parse_defender, parse_entra
+from domainexp.imports import parse_azure, parse_defender, parse_defender_software, parse_entra
+from domainexp.sources.shodan_db import friendly_cpe, software_from_cpes
 from domainexp.model import Bucket, SourceStatus
 from domainexp.pipeline import demo_run, _sources_from_imports
 from domainexp.sources.azure_ips import fetch_azure_public_ips
@@ -165,3 +166,29 @@ def test_select_verified_filters_microsoft_and_unverified():
     ]
     assert select_verified(vals) == ["blue16.nl", "example.com"]
     assert select_verified([]) == []
+
+
+# ── software / owner enrichment ───────────────────────────────────────────────
+
+def test_parse_defender_software_groups_by_device():
+    csv = (
+        "DeviceName,SoftwareVendor,SoftwareName,SoftwareVersion\n"
+        "WWW01,microsoft,IIS,10.0\n"
+        "WWW01,openbsd,OpenSSH,9.0\n"
+        "WWW01,microsoft,IIS,10.0\n"
+    )
+    assert parse_defender_software(csv) == {"www01": ["Microsoft IIS 10.0", "Openbsd OpenSSH 9.0"]}
+    assert parse_defender_software("") == {}
+
+
+def test_provider_from_owner():
+    assert provider_from_owner("AS8075 MICROSOFT-CORP-MSN-AS-BLOCK", "Microsoft Azure") == "Microsoft Azure"
+    assert provider_from_owner("AS8075 MICROSOFT-CORP", "Microsoft Corporation") == "Microsoft"
+    assert provider_from_owner("AS16509 Amazon", "Amazon.com") == "Amazon AWS"
+    assert provider_from_owner("AS1136 KPN", "KPN B.V.") == ""
+
+
+def test_friendly_cpe_and_software_from_cpes():
+    assert friendly_cpe("cpe:/a:apache:http_server:2.4.49") == "Apache HTTP Server 2.4.49"
+    assert friendly_cpe("cpe:2.3:a:microsoft:iis:10.0:*:*:*:*:*:*:*") == "Microsoft IIS 10.0"
+    assert software_from_cpes(["cpe:/a:nginx:nginx:1.18.0", "cpe:/a:nginx:nginx:1.18.0"]) == ["nginx 1.18.0"]
