@@ -1,0 +1,30 @@
+# Scan results, caches and any pulled tenant data — never commit
+data/
+*.sqlite
+*.db
+
+# Secrets / tokens
+.env
+.env.*
+*.secret
+token_cache.json
+msal_cache.bin
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Bundled third-party binaries (fetched by setup, not committed)
+bin/subfinder
+bin/subfinder.exe
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

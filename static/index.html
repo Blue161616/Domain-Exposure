@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Domain Exposure</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #2b333d; --text: #e6edf3;
+    --muted: #8b949e; --accent: #58a6ff; --ink: #0d1117;
+    --b-om: #2ea043; --b-ou: #d29922; --b-tp: #58a6ff;
+    --b-ex: #6e7681; --b-un: #f85149; --b-nr: #484f58;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); }
+  header { display: flex; align-items: center; gap: 16px; padding: 16px 24px;
+    border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  header .spacer { flex: 1; }
+  .auth { font-size: 12px; color: var(--muted); text-align: right; max-width: 360px; }
+  main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+  .scanbar { display: flex; gap: 8px; margin-bottom: 16px; }
+  .scanbar input { flex: 1; background: var(--panel); border: 1px solid var(--border);
+    color: var(--text); padding: 10px 12px; border-radius: 6px; font-size: 14px; }
+  button { background: var(--accent); color: var(--ink); border: 0; padding: 10px 16px;
+    border-radius: 6px; font-weight: 600; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  button.sm { padding: 5px 10px; font-size: 12px; font-weight: 500; }
+  button:disabled { opacity: .5; cursor: default; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .tab { padding: 8px 14px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent;
+    font-size: 13px; font-weight: 600; }
+  .tab.on { color: var(--text); border-bottom-color: var(--accent); }
+  .panels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+  .panel h3 { margin: 0 0 4px; font-size: 14px; }
+  .panel .n { color: var(--muted); display: inline-block; width: 20px; height: 20px; line-height: 20px;
+    text-align: center; border: 1px solid var(--border); border-radius: 50%; margin-right: 8px; font-size: 12px; }
+  .panel p { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
+  .panel .opt { color: var(--b-tp); font-size: 11px; font-weight: 600; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  textarea { width: 100%; min-height: 72px; background: #010409; border: 1px solid var(--border);
+    color: var(--text); border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+    resize: vertical; }
+  input[type=file] { font-size: 12px; color: var(--muted); max-width: 190px; }
+  pre.snip { background: #010409; border: 1px solid var(--border); border-radius: 6px; padding: 10px;
+    font: 11.5px/1.45 ui-monospace, Menlo, Consolas, monospace; overflow-x: auto; white-space: pre; margin: 0 0 8px;
+    color: #c9d1d9; }
+  .state { font-size: 11px; color: var(--muted); }
+  .state.ok { color: var(--b-om); }
+  .live-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 16px; margin-bottom: 18px; }
+  .live-card ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 18px; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+    cursor: pointer; border-left: 4px solid var(--b-ex); }
+  .tile .n2 { font-size: 24px; font-weight: 700; } .tile .l { font-size: 11px; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .4px; }
+  .tile.active { outline: 2px solid var(--accent); }
+  .tile[data-b="owned_monitored"] { border-left-color: var(--b-om); }
+  .tile[data-b="owned_unmonitored"] { border-left-color: var(--b-ou); }
+  .tile[data-b="trusted_perimeter"] { border-left-color: var(--b-tp); }
+  .tile[data-b="external_hoster"] { border-left-color: var(--b-ex); }
+  .tile[data-b="unattributed"] { border-left-color: var(--b-un); }
+  .tile[data-b="unresolved"] { border-left-color: var(--b-nr); }
+  .sources { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; font-size: 12px; }
+  .src { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+  .src .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .d-ok { background: var(--b-om); } .d-na { background: var(--b-ou); } .d-err { background: var(--b-un); }
+  .d-skip { background: var(--b-nr); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 13px;
+    vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  tr:last-child td { border-bottom: 0; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: var(--ink); }
+  .pill.owned_monitored { background: var(--b-om); } .pill.owned_unmonitored { background: var(--b-ou); }
+  .pill.trusted_perimeter { background: var(--b-tp); } .pill.external_hoster { background: var(--b-ex); color: var(--text); }
+  .pill.unattributed { background: var(--b-un); } .pill.unresolved { background: var(--b-nr); color: var(--text); }
+  .muted { color: var(--muted); } .note { color: var(--muted); font-size: 11px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  code { background: #010409; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .hidden { display: none; }
+  .progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 50; overflow: hidden; }
+  .progress .bar { height: 100%; width: 40%; background: var(--accent); border-radius: 0 3px 3px 0;
+    animation: dxslide 1.1s ease-in-out infinite; }
+  @keyframes dxslide { 0% { margin-left: -42%; } 100% { margin-left: 100%; } }
+  .live-fields { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .live-fields label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); gap: 4px; }
+  .live-fields input { background: #010409; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 8px 10px; font-size: 13px; min-width: 330px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .live-fields input#live-tenant { min-width: 230px; }
+</style>
+</head>
+<body>
+<div id="progress" class="progress hidden"><div class="bar"></div></div>
+<header>
+  <div>
+    <h1>Domain Exposure</h1>
+    <div class="sub">One URL in — your external footprint, attributed to what you own and watch.</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="auth" id="auth">…</div>
+</header>
+<main>
+  <div class="scanbar">
+    <input id="url" placeholder="https://example.com  (or a domain, or 'demo')" />
+    <button id="scan">Scan</button>
+    <button id="demo" class="ghost">Demo</button>
+    <button id="export" class="ghost" disabled>Export JSON</button>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on" data-mode="import" onclick="setMode('import')">Import the exports</div>
+    <div class="tab" data-mode="live" onclick="setMode('live')">Pull live with an app registration</div>
+    <div class="spacer" style="flex:1"></div>
+    <div class="note" style="align-self:center">Files or paste. Nothing to register.</div>
+  </div>
+
+  <!-- IMPORT MODE -->
+  <div id="mode-import">
+    <div class="panels">
+      <div class="panel">
+        <h3><span class="n">1</span>Defender device export</h3>
+        <p>Defender portal → <b>Hunting</b> → <b>Advanced hunting</b> → paste the query → <b>Run</b> →
+          <b>Export</b>. A role that can run hunting queries is enough — no app registration. This is the
+          only route that carries a public IP.</p>
+        <div class="row">
+          <input type="file" accept=".csv,text/csv" id="defender-file" />
+          <button class="ghost sm" onclick="copySnip('mde_kql')">⧉ Copy KQL</button>
+          <button class="ghost sm" onclick="toggleSnip('mde_kql')">Show KQL</button>
+        </div>
+        <pre class="snip hidden" id="snip-mde_kql"></pre>
+        <p class="note">Not filtered on <code>IsInternetFacing</code>: a filtered list turns “not in this
+          file” into a coverage gap that does not exist.</p>
+        <textarea id="defender-csv" placeholder="…or paste the Defender CSV here"></textarea>
+        <div class="state" id="state-defender"></div>
+      </div>
+
+      <div class="panel">
+        <h3><span class="n">2</span>Azure public IP addresses</h3>
+        <p>Azure portal → <b>Public IP addresses</b> → <b>Export to CSV</b>. Or run the script: Resource
+          Graph covers every subscription in one call.</p>
+        <div class="row">
+          <input type="file" accept=".csv,text/csv" id="azure-file" />
+          <button class="ghost sm" onclick="copySnip('azure_ps')">⧉ Copy PowerShell</button>
+          <button class="ghost sm" onclick="toggleSnip('azure_ps')">Show PowerShell</button>
+        </div>
+        <pre class="snip hidden" id="snip-azure_ps"></pre>
+        <p class="note">Needs <code>Install-Module Az.ResourceGraph</code> and <code>Connect-AzAccount</code>.
+          Reader on the subscriptions is enough — no app registration.</p>
+        <textarea id="azure-csv" placeholder="…or paste the Azure public-IP CSV here"></textarea>
+        <div class="state" id="state-azure"></div>
+      </div>
+
+      <div class="panel">
+        <h3><span class="n">3</span>Entra trusted locations <span class="opt">— optional</span></h3>
+        <p>Entra admin centre → <b>Protection</b> → <b>Conditional Access</b> → <b>Named locations</b>, or
+          run the script. A trusted location is your org declaring <b>this public range is ours</b>.</p>
+        <div class="row">
+          <input type="file" accept=".csv,.json,text/csv,application/json" id="entra-file" />
+          <button class="ghost sm" onclick="copySnip('entra_ps')">⧉ Copy PowerShell</button>
+          <button class="ghost sm" onclick="toggleSnip('entra_ps')">Show PowerShell</button>
+        </div>
+        <pre class="snip hidden" id="snip-entra_ps"></pre>
+        <p class="note">Needs <code>Install-Module Microsoft.Graph.Authentication</code>.
+          <code>Policy.Read.All</code> — Global Reader or Security Reader carries it. Raw Graph JSON works too.</p>
+        <textarea id="entra-csv" placeholder="…or paste the CSV, or the Graph JSON, here"></textarea>
+        <div class="state" id="state-entra"></div>
+      </div>
+
+      <div class="panel" style="display:flex;flex-direction:column;justify-content:center">
+        <h3>How attribution works</h3>
+        <p>Load either file, or both — both together is what produces the coverage answer. Defender lists
+          devices it monitors; Azure lists addresses it issued; the trusted ranges are your ownership claim.
+          Each discovered IP is matched against all three.</p>
+        <p class="note">Nothing is uploaded or stored — parsing happens per run and results live in memory only.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE MODE -->
+  <div id="mode-live" class="hidden">
+    <div class="live-card">
+      <div class="live-fields">
+        <label>Client ID
+          <input id="live-client" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                 spellcheck="false" autocomplete="off" />
+        </label>
+        <label>Tenant ID <span class="opt">optional</span>
+          <input id="live-tenant" placeholder="tenant GUID or domain"
+                 spellcheck="false" autocomplete="off" />
+        </label>
+        <button id="live-signin" onclick="signIn()">Sign in and pull live</button>
+      </div>
+      <div class="state" id="live-auth" style="margin-top:12px">…</div>
+      <ul>
+        <li>Single-tenant app registration, delegated flow. Sign in as a user with <b>Global Reader</b>.
+          Register <code>http://127.0.0.1:5057/auth/callback</code> as a redirect URI.</li>
+        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations + Defender hunting.</li>
+        <li>Azure Service Management: <code>user_impersonation</code> — Resource Graph public IPs.</li>
+        <li><b>Azure needs more than Global Reader:</b> the signed-in user also needs Azure RBAC <b>Reader</b>
+          on the subscriptions, or the Azure source reports <i>not authorised</i>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+  <div class="sources" id="sources"></div>
+  <div id="result"><div class="empty">Load exports (or sign in), enter a URL, and scan. Or try <code>demo</code>.</div></div>
+</main>
+<script>
+const BUCKETS = [
+  ["owned_monitored", "Owned + Monitored"], ["owned_unmonitored", "Owned, unmonitored"],
+  ["trusted_perimeter", "Trusted perimeter"], ["external_hoster", "External hoster"],
+  ["unattributed", "Unattributed"], ["unresolved", "Unresolved"],
+];
+const MODES = {
+  live: ["Live pull — app registration", "#58a6ff"],
+  import: ["Imported exports", "#2ea043"],
+  public: ["Public signals only — not signed in / no imports", "#6e7681"],
+  demo: ["Demo data", "#d29922"],
+};
+let RUN = null, FILTER = null, MODE = "import", SNIPS = {};
+
+function setMode(m) {
+  MODE = m;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.mode === m));
+  document.getElementById("mode-import").classList.toggle("hidden", m !== "import");
+  document.getElementById("mode-live").classList.toggle("hidden", m !== "live");
+}
+
+async function loadSnippets() {
+  try { SNIPS = await (await fetch("/api/snippets")).json(); } catch (e) { SNIPS = {}; }
+  Object.keys(SNIPS).forEach(k => { const el = document.getElementById("snip-" + k); if (el) el.textContent = SNIPS[k]; });
+}
+function toggleSnip(k) { document.getElementById("snip-" + k).classList.toggle("hidden"); }
+function copySnip(k) { navigator.clipboard && navigator.clipboard.writeText(SNIPS[k] || ""); }
+
+function wireFile(fileId, taId, stateId, label) {
+  const f = document.getElementById(fileId), ta = document.getElementById(taId);
+  f.addEventListener("change", () => {
+    const file = f.files[0]; if (!file) return;
+    const r = new FileReader();
+    r.onload = () => { ta.value = String(r.result || ""); markState(stateId, ta.value, label); };
+    r.readAsText(file);
+  });
+  ta.addEventListener("input", () => markState(stateId, ta.value, label));
+}
+function markState(stateId, text, label) {
+  const el = document.getElementById(stateId);
+  const lines = (text.trim() ? text.trim().split(/\r?\n/).length - 1 : 0);
+  el.textContent = text.trim() ? `${label}: ~${Math.max(lines,0)} rows loaded` : "";
+  el.classList.toggle("ok", !!text.trim());
+}
+
+async function refreshAuth() {
+  const me = await (await fetch("/api/me")).json();
+  const top = document.getElementById("auth");
+  const live = document.getElementById("live-auth");
+  const cEl = document.getElementById("live-client"), tEl = document.getElementById("live-tenant");
+  if (!cEl.value) cEl.value = localStorage.getItem("dx_client") || me.client_id || "";
+  if (!tEl.value) tEl.value = localStorage.getItem("dx_tenant") || me.tenant_id || "";
+  if (me.signed_in) {
+    top.innerHTML = `Signed in: ${me.account} · <a href="/auth/logout">sign out</a>`;
+    live.innerHTML = `✓ Signed in as <b>${me.account}</b> · <a href="/auth/logout">sign out</a>`;
+    live.classList.add("ok");
+  } else {
+    top.innerHTML = 'Import mode. Use <b>Pull live</b> to sign in.';
+    live.textContent = "Not signed in — enter a Client ID and sign in.";
+    live.classList.remove("ok");
+  }
+}
+
+function signIn() {
+  const cid = document.getElementById("live-client").value.trim();
+  const tid = document.getElementById("live-tenant").value.trim();
+  if (!cid) { document.getElementById("live-auth").textContent = "Enter the app registration Client ID first."; return; }
+  localStorage.setItem("dx_client", cid);
+  if (tid) localStorage.setItem("dx_tenant", tid); else localStorage.removeItem("dx_tenant");
+  const q = new URLSearchParams({ client_id: cid });
+  if (tid) q.set("tenant", tid);
+  location.href = "/auth/login?" + q.toString();
+}
+
+function gatherImports() {
+  return {
+    defender: document.getElementById("defender-csv").value,
+    azure: document.getElementById("azure-csv").value,
+    entra: document.getElementById("entra-csv").value,
+  };
+}
+
+async function scan(url) {
+  if (!url) return;
+  const prog = document.getElementById("progress");
+  prog.classList.remove("hidden");
+  document.getElementById("result").innerHTML = '<div class="empty">Scanning…</div>';
+  const body = { url };
+  if (MODE === "import" && url.toLowerCase() !== "demo") body.imports = gatherImports();
+  try {
+    const r = await fetch("/api/scan", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+    const run = await r.json();
+    if (run.error) { document.getElementById("result").innerHTML = `<div class="empty">${run.error}</div>`; return; }
+    RUN = run; FILTER = null; document.getElementById("export").disabled = false; render();
+  } catch (e) {
+    document.getElementById("result").innerHTML = `<div class="empty">Request failed: ${e}</div>`;
+  } finally {
+    prog.classList.add("hidden");
+  }
+}
+
+function render() {
+  const s = RUN.summary;
+  document.getElementById("tiles").innerHTML = BUCKETS.map(([k, label]) =>
+    `<div class="tile ${FILTER===k?'active':''}" data-b="${k}" onclick="setFilter('${k}')">
+       <div class="n2">${s.buckets[k]||0}</div><div class="l">${label}</div></div>`).join("");
+  const m = MODES[RUN.source_mode] || MODES.public;
+  const modeChip = `<div class="src" style="border-color:${m[1]};border-width:2px"><span class="dot" style="background:${m[1]}"></span><b>Data source:</b> ${m[0]}</div>`;
+  document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(src => {
+    const cls = src.status === "ok" ? "d-ok" : src.status === "not_authorised" ? "d-na" : src.status === "skipped" ? "d-skip" : "d-err";
+    const detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
+    return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}</div>`;
+  }).join("") + `<div class="src">apex${RUN.apexes.length>1?'es':''}: ${RUN.apexes.join(", ")||RUN.apex}</div>`;
+  renderTable();
+}
+function setFilter(k) { FILTER = (FILTER === k) ? null : k; render(); }
+function hostsFor(ip) { return RUN.hosts.filter(h => (h.ips||[]).includes(ip)).map(h => h.hostname); }
+
+function renderTable() {
+  const rows = [];
+  Object.values(RUN.ip_records).forEach(rec => {
+    if (FILTER && rec.bucket !== FILTER) return;
+    const hosts = hostsFor(rec.ip).join("<br>") || '<span class="muted">—</span>';
+    let owner = rec.azure_resource_id ? `Azure${rec.azure_subscription?` · ${rec.azure_subscription}`:""}`
+      : rec.named_location ? `Named location: ${rec.named_location}`
+      : rec.asn_provider ? rec.asn_provider : '<span class="muted">unknown</span>';
+    const mon = rec.mde_device ? `✓ ${rec.mde_device}` : '<span class="muted">—</span>';
+    rows.push(`<tr><td>${hosts}</td><td><code>${rec.ip}</code></td>
+      <td><span class="pill ${rec.bucket}">${rec.bucket_label}</span></td>
+      <td>${owner}</td><td>${mon}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
+  });
+  if (!FILTER || FILTER === "unresolved") {
+    RUN.hosts.filter(h => !(h.ips||[]).length).forEach(h => {
+      rows.push(`<tr><td>${h.hostname}</td><td class="muted">—</td>
+        <td><span class="pill unresolved">Unresolved</span></td>
+        <td class="muted">—</td><td class="muted">—</td>
+        <td class="note">no A/AAAA record (${h.discovered_via})</td></tr>`);
+    });
+  }
+  const body = rows.length ? rows.join("") : `<tr><td colspan="6" class="empty">No assets in this bucket.</td></tr>`;
+  document.getElementById("result").innerHTML = `<table><thead><tr>
+    <th>Hostname</th><th>IP</th><th>Bucket</th><th>Owner / provider</th><th>MDE device</th><th>Note</th>
+    </tr></thead><tbody>${body}</tbody></table>`;
+}
+
+document.getElementById("scan").onclick = () => scan(document.getElementById("url").value.trim());
+document.getElementById("demo").onclick = () => { document.getElementById("url").value = "demo"; scan("demo"); };
+document.getElementById("url").addEventListener("keydown", e => { if (e.key === "Enter") scan(e.target.value.trim()); });
+document.getElementById("export").onclick = () => { if (RUN) location.href = `/api/scan/${RUN.id}/export`; };
+wireFile("defender-file", "defender-csv", "state-defender", "Defender");
+wireFile("azure-file", "azure-csv", "state-azure", "Azure");
+wireFile("entra-file", "entra-csv", "state-entra", "Entra");
+loadSnippets(); refreshAuth();
+</script>
+</body>
+</html>

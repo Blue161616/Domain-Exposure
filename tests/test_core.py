@@ -1,0 +1,151 @@
+"""Unit tests for the deterministic core: classification, ASN, discovery
+parsing, import parsers, and the demo run. No network is touched."""
+from __future__ import annotations
+
+from domainexp.asn import classify_ip
+from domainexp.classify import attribute_ip, build_trusted_networks
+from domainexp.discovery.apex import registrable_domain
+from domainexp.discovery.subfinder import parse_output
+from domainexp.imports import parse_azure, parse_defender, parse_entra
+from domainexp.model import Bucket, SourceStatus
+from domainexp.pipeline import demo_run, _sources_from_imports
+from domainexp.sources.azure_ips import fetch_azure_public_ips
+from domainexp.sources.mde import fetch_mde_internet_facing
+from domainexp.sources.named_locations import fetch_trusted_named_locations
+
+
+# ── classification ───────────────────────────────────────────────────────────
+
+AZURE = {"20.50.1.10": {"resource_id": "www-pip", "subscription": "s1"},
+         "20.50.1.20": {"resource_id": "api-pip", "subscription": "s1"}}
+MDE = {"20.50.1.10": {"device": "WWW01", "onboarding": "Onboarded"},
+       "10.9.9.9": {"device": "EDGE01"}}
+TRUSTED = build_trusted_networks([("198.51.100.0/24", "HQ")])
+
+
+def _bucket(ip):
+    return attribute_ip(ip, AZURE, MDE, TRUSTED).bucket
+
+
+def test_owned_and_monitored():
+    assert _bucket("20.50.1.10") == Bucket.OWNED_MONITORED
+
+
+def test_owned_unmonitored():
+    assert _bucket("20.50.1.20") == Bucket.OWNED_UNMONITORED
+
+
+def test_monitored_not_in_azure_still_owned_monitored():
+    rec = attribute_ip("10.9.9.9", AZURE, MDE, TRUSTED)
+    assert rec.bucket == Bucket.OWNED_MONITORED
+    assert any("not in the Azure" in n for n in rec.notes)
+
+
+def test_trusted_perimeter():
+    assert _bucket("198.51.100.10") == Bucket.TRUSTED_PERIMETER
+
+
+def test_external_cdn():
+    rec = attribute_ip("104.16.5.5", AZURE, MDE, TRUSTED)
+    assert rec.bucket == Bucket.EXTERNAL_HOSTER
+    assert rec.asn_provider == "Cloudflare" and rec.is_cdn
+
+
+def test_unattributed():
+    assert _bucket("203.0.113.99") == Bucket.UNATTRIBUTED
+
+
+# ── asn ──────────────────────────────────────────────────────────────────────
+
+def test_asn_known_and_unknown():
+    assert classify_ip("104.16.5.5") == ("Cloudflare", True)
+    assert classify_ip("203.0.113.1") == (None, False)
+    assert classify_ip("not-an-ip") == (None, False)
+
+
+# ── discovery parsing ────────────────────────────────────────────────────────
+
+def test_registrable_domain():
+    assert registrable_domain("https://app.contoso.co.uk/path") == "contoso.co.uk"
+    assert registrable_domain("sub.example.com") == "example.com"
+
+
+def test_subfinder_parse():
+    out = parse_output("a.example.com\nB.EXAMPLE.COM\nelsewhere.org\nexample.com\n", "example.com")
+    assert out == ["a.example.com", "b.example.com", "example.com"]
+
+
+# ── import parsers ───────────────────────────────────────────────────────────
+
+def test_parse_defender():
+    csv = "DeviceName,PublicIP,OnboardingStatus,IsInternetFacing\nWWW01,20.50.1.10,Onboarded,true\n"
+    data, res = parse_defender(csv)
+    assert res.status == SourceStatus.OK
+    assert data["20.50.1.10"]["device"] == "WWW01"
+    assert data["20.50.1.10"]["internet_facing"] is True
+
+
+def test_parse_azure_portal_csv():
+    csv = "NAME,IP ADDRESS,SKU,ASSOCIATED TO\nwww-pip,20.50.1.10,Standard,nic01\n"
+    data, res = parse_azure(csv)
+    assert res.status == SourceStatus.OK
+    assert data["20.50.1.10"]["name"] == "www-pip"
+
+
+def test_parse_entra_csv():
+    csv = "NAME,CIDR,VERSION\nHQ Amsterdam,198.51.100.0/24,IPv4\n"
+    ranges, res = parse_entra(csv)
+    assert res.status == SourceStatus.OK
+    assert ranges == [("198.51.100.0/24", "HQ Amsterdam")]
+
+
+def test_parse_entra_graph_json():
+    js = (
+        '{"value":[{"@odata.type":"#microsoft.graph.ipNamedLocation","isTrusted":true,'
+        '"displayName":"HQ","ipRanges":[{"@odata.type":"#microsoft.graph.iPv4CidrRange",'
+        '"cidrAddress":"198.51.100.0/24"}]},'
+        '{"@odata.type":"#microsoft.graph.ipNamedLocation","isTrusted":false,'
+        '"displayName":"Untrusted","ipRanges":[{"cidrAddress":"10.0.0.0/8"}]}]}'
+    )
+    ranges, res = parse_entra(js)
+    assert ranges == [("198.51.100.0/24", "HQ")]
+
+
+def test_parse_empty_is_skipped():
+    _, res = parse_defender("")
+    assert res.status == SourceStatus.SKIPPED
+
+
+def test_sources_from_imports():
+    imports = {
+        "defender": "DeviceName,PublicIP\nWWW01,20.50.1.10\n",
+        "azure": "NAME,IP ADDRESS\nwww-pip,20.50.1.10\n",
+        "entra": "NAME,CIDR\nHQ,198.51.100.0/24\n",
+    }
+    azure_map, mde_map, nl_ranges, results = _sources_from_imports(imports)
+    assert "20.50.1.10" in azure_map and "20.50.1.10" in mde_map
+    assert nl_ranges == [("198.51.100.0/24", "HQ")]
+    assert all(r.status == SourceStatus.OK for r in results)
+
+
+# ── sources: not-authorised path (no token, no network) ──────────────────────
+
+def test_sources_not_authorised_without_token():
+    for fetch in (fetch_azure_public_ips, fetch_mde_internet_facing, fetch_trusted_named_locations):
+        data, res = fetch(None)
+        assert res.status == SourceStatus.NOT_AUTHORISED
+        assert not data
+
+
+# ── demo run ─────────────────────────────────────────────────────────────────
+
+def test_demo_run_buckets():
+    run = demo_run()
+    assert run.status == "done"
+    counts = run.summary()["buckets"]
+    assert counts["owned_monitored"] == 1
+    assert counts["owned_unmonitored"] == 1
+    assert counts["trusted_perimeter"] == 1
+    assert counts["external_hoster"] == 1
+    assert counts["unattributed"] == 1
+    assert counts["unresolved"] == 1

@@ -1,0 +1,68 @@
+"""Defender for Endpoint internet-facing devices via Microsoft Graph advanced
+hunting (delegated ThreatHunting.Read.All).
+
+Uses POST /security/runHuntingQuery — the Graph replacement for the retiring
+Defender advancedqueries endpoints. The authoritative internet-facing signal is
+DeviceInfo.IsInternetFacing; it is set only on the rows where Defender saw the
+external-facing activity, so flagged devices are collected first, then the
+latest record per device is read (mirrors Microsoft's own query, per Sightline).
+"""
+from __future__ import annotations
+
+import requests
+
+from ..model import SourceResult, SourceStatus
+
+_NAME = "mde_internet_facing"
+_ENDPOINT = "https://graph.microsoft.com/v1.0/security/runHuntingQuery"
+_KQL = (
+    "let facing = DeviceInfo "
+    "| where Timestamp > ago(30d) "
+    "| where IsInternetFacing == true "
+    "| distinct DeviceId; "
+    "DeviceInfo "
+    "| where Timestamp > ago(30d) "
+    "| where DeviceId in (facing) "
+    "| summarize arg_max(Timestamp, *) by DeviceId "
+    "| where isnotempty(PublicIP) "
+    "| project DeviceName, PublicIP, OnboardingStatus, SensorHealthState, OSPlatform"
+)
+
+
+def fetch_mde_internet_facing(token, timeout=90):
+    """Return ({ip: {device, onboarding, health, os}}, SourceResult)."""
+    if not token:
+        return {}, SourceResult(_NAME, SourceStatus.NOT_AUTHORISED, "no Graph token — not signed in")
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    out: dict[str, dict] = {}
+    try:
+        resp = requests.post(_ENDPOINT, headers=headers, json={"query": _KQL}, timeout=timeout)
+        if resp.status_code in (401, 403):
+            return {}, SourceResult(
+                _NAME,
+                SourceStatus.NOT_AUTHORISED,
+                f"ThreatHunting.Read.All / Defender hunting access required (HTTP {resp.status_code})",
+            )
+        if resp.status_code != 200:
+            return {}, SourceResult(
+                _NAME, SourceStatus.ERROR, f"HTTP {resp.status_code}: {resp.text[:200]}"
+            )
+        data = resp.json()
+        rows = data.get("results") or data.get("Results") or []
+        for row in rows:
+            ip = (row.get("PublicIP") or "").strip()
+            if ip:
+                out[ip] = {
+                    "device": row.get("DeviceName", ""),
+                    "onboarding": row.get("OnboardingStatus", ""),
+                    "health": row.get("SensorHealthState", ""),
+                    "os": row.get("OSPlatform", ""),
+                }
+        return out, SourceResult(_NAME, SourceStatus.OK, count=len(out))
+    except requests.RequestException as exc:
+        return out, SourceResult(_NAME, SourceStatus.ERROR, str(exc))
