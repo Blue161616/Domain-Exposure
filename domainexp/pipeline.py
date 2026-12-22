@@ -13,6 +13,7 @@ from .asn import provider_from_owner
 from .software_filter import web_software_only
 from .classify import attribute_ip, build_trusted_networks
 from .exposure import apply_exposure
+from .threats import evaluate_all, load_profiles
 from .discovery.apex import (
     crtsh_subdomains,
     discover_apexes,
@@ -225,6 +226,13 @@ def _apply_exposure(run: Run, mde_map: dict, software_map: dict, vuln_map: dict)
         apply_exposure(rec, hostnames=host_of.get(ip, []), monitored_devices=monitored)
 
 
+def _apply_threats(run: Run, vuln_data_present: bool) -> None:
+    """Evaluate every IP record against every threat profile (Phase 4)."""
+    profiles = load_profiles()
+    for rec in run.ip_records.values():
+        rec.threats = evaluate_all(rec, vuln_data_present, profiles)
+
+
 def _flag_dangling(hosts) -> None:
     """For names with no A/AAAA answer, record a CNAME target and flag a dangling
     alias (CNAME to a target that no longer resolves — a takeover risk)."""
@@ -276,6 +284,9 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         _attach_geo(run.ip_records)
         _apply_geo_provider(run.ip_records)
         _attach_shodan(run.ip_records)
+        # Evaluate threats on the full software list — the web-only filter below
+        # drops back-end software like PHP that a version-branch check needs.
+        _apply_threats(run, vuln_data_present=bool(imports and imports.get("defender_vulns")))
         _filter_web_software(run.ip_records)
         _apply_exposure(run, mde_map, software_map, vuln_map)
         _flag_dangling(run.hosts)
@@ -387,7 +398,7 @@ def demo_run() -> Run:
         "20.238.191.144": {"software": ["Microsoft IIS 10.0"], "ports": [80, 3389],
                            "mde_software": ["Microsoft IIS 10.0.14393"]},
         "104.16.5.5": {"software": ["nginx"], "ports": [80, 443]},
-        "203.0.113.99": {"software": ["Apache HTTP Server 2.4.49"], "ports": [80],
+        "203.0.113.99": {"software": ["Apache HTTP Server 2.4.49", "PHP 8.4.10"], "ports": [80],
                          "vulns": ["CVE-2021-41773"]},
     }
     for ip, rec in run.ip_records.items():
@@ -397,6 +408,7 @@ def demo_run() -> Run:
             rec.ports = d.get("ports", [])
             rec.vulns = d.get("vulns", [])
             rec.mde_software = d.get("mde_software", [])
+    _apply_threats(run, vuln_data_present=True)  # on full software, before the web-only filter
     _filter_web_software(run.ip_records)
     _apply_exposure(run, mde_map, {}, vuln_map)
     # A dangling alias (CNAME to a decommissioned Azure site) — takeover risk.

@@ -104,6 +104,7 @@ class IpRecord:
     mde_status_label: str = "Identify first"
     mde_reason: str = ""
     backends: list[dict] = field(default_factory=list)  # WAF/LB backends judged separately
+    threats: dict = field(default_factory=dict)  # Phase 4 — profile id → verdict result
 
     @property
     def owned(self) -> bool:

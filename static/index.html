@@ -186,6 +186,12 @@
   #cvebar input { background: #0b1017; border: 1px solid var(--border); border-radius: 6px;
     color: var(--text); padding: 6px 9px; font-size: 12px; }
   #cve-id { width: 150px; } #cve-prod { width: 180px; } #cve-fixed { width: 180px; }
+  #custom-fields { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #threat-pick { background: #0b1017; border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 6px 9px; font-size: 12px; }
+  #threat-info a { color: var(--accent); margin-left: 6px; }
+  .kev { display: inline-block; background: rgba(248,81,73,.18); color: #f85149; border: 1px solid rgba(248,81,73,.5);
+    font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-left: 6px; text-transform: uppercase; }
   .cv { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-right: 6px; white-space: nowrap; }
   .cv-vuln { background: var(--b-un); color: var(--ink); }
   .cv-patched { background: rgba(46,160,67,.2); color: #2ea043; border: 1px solid rgba(46,160,67,.5); }
@@ -362,13 +368,19 @@
     <span id="filterstatus" class="note"></span>
   </div>
   <div id="cvebar" class="hidden">
-    <input id="cve-id" placeholder="CVE id — optional" autocomplete="off" spellcheck="false" />
-    <input id="cve-prod" placeholder="Product (IIS, nginx, Apache…)" autocomplete="off" spellcheck="false" />
-    <input id="cve-fixed" placeholder="Fixed-in version (e.g. 10.0.19042)" autocomplete="off" spellcheck="false" />
-    <button class="ghost sm" onclick="runCheck()">Check</button>
+    <select id="threat-pick" onchange="onThreatPick()" title="A verified threat profile, or a custom product/version check">
+      <option value="">Custom check…</option>
+    </select>
+    <span id="custom-fields">
+      <input id="cve-id" placeholder="CVE id — optional" autocomplete="off" spellcheck="false" />
+      <input id="cve-prod" placeholder="Product (IIS, nginx, Apache…)" autocomplete="off" spellcheck="false" />
+      <input id="cve-fixed" placeholder="Fixed-in version (e.g. 10.0.19042)" autocomplete="off" spellcheck="false" />
+      <button class="ghost sm" onclick="runCheck()">Check</button>
+    </span>
     <button class="ghost sm" onclick="clearCheck()">Clear</button>
     <label class="note" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="cve-affected" onchange="if(RUN)renderTable()"> only affected</label>
     <span id="cve-status" class="note"></span>
+    <span id="threat-info" class="note"></span>
   </div>
   <div id="mapwrap" class="hidden">
     <div class="maphdr">Where the IPs resolve <span class="note">— geolocated via ip-api.com (external lookup); approximate</span></div>
@@ -417,7 +429,7 @@ function providerIcon(name) {
   if (!n || n === "unknown") return SERVER_GLYPH;
   return cloudGlyph("#8b95a5");
 }
-let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [], TAB = "inventory";
+let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [], TAB = "inventory", THREATS = [];
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
 function normDomain(s) {
@@ -469,6 +481,32 @@ function flashPicker() {
 async function loadSnippets() {
   try { SNIPS = await (await fetch("/api/snippets")).json(); } catch (e) { SNIPS = {}; }
   Object.keys(SNIPS).forEach(k => { const el = document.getElementById("snip-" + k); if (el) el.textContent = SNIPS[k]; });
+}
+async function loadThreats() {
+  try { THREATS = (await (await fetch("/api/threats")).json()).profiles || []; }
+  catch (e) { THREATS = []; }
+  const sel = document.getElementById("threat-pick");
+  if (!sel) return;
+  THREATS.forEach(p => {
+    const o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = p.cve ? `${p.name} — ${p.cve}` : p.name;
+    sel.appendChild(o);
+  });
+}
+function threatById(id) { return THREATS.find(p => p.id === id); }
+function onThreatPick() {
+  const id = document.getElementById("threat-pick").value;
+  const custom = document.getElementById("custom-fields");
+  if (id) {
+    custom.classList.add("hidden");
+    CHECK = { mode: "profile", id };
+  } else {
+    custom.classList.remove("hidden");
+    CHECK = null;
+    document.getElementById("threat-info").innerHTML = "";
+  }
+  if (RUN) renderTable();
 }
 function toggleSnip(k) { document.getElementById("snip-" + k).classList.toggle("hidden"); }
 function copySnip(k) { navigator.clipboard && navigator.clipboard.writeText(SNIPS[k] || ""); }
@@ -867,6 +905,22 @@ function checkAsset(a) {
   return sw.length ? { state: "absent", detail: "product not in detected software" }
                    : { state: "nodata", detail: "no software signal — not evaluated" };
 }
+function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+// Threat-profile verdicts (Phase 4) — precomputed per IP on the server; the
+// asset takes its most-actionable IP verdict.
+const THREAT_CV = { confirmed: "vuln", needs_checking: "version", patched: "patched", not_detected: "absent", not_applicable: "nodata" };
+const THREAT_LABEL = { confirmed: "Confirmed", needs_checking: "Needs checking", patched: "Patched", not_detected: "Not detected", not_applicable: "Not applicable" };
+const THREAT_PRIORITY = ["confirmed", "needs_checking", "patched", "not_detected", "not_applicable"];
+const THREAT_AFFECTED = new Set(["confirmed", "needs_checking"]);
+function checkAssetProfile(a, id) {
+  const results = a.ips.map(r => (r.threats || {})[id]).filter(Boolean);
+  if (!results.length) return { state: "not_detected", detail: "not evaluated" };
+  for (const st of THREAT_PRIORITY) {
+    const hit = results.find(v => v.verdict === st);
+    if (hit) return { state: hit.verdict, detail: hit.evidence || "" };
+  }
+  return { state: results[0].verdict, detail: results[0].evidence || "" };
+}
 function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
 function runCheck() {
   const prod = document.getElementById("cve-prod").value.trim();
@@ -878,8 +932,11 @@ function runCheck() {
 function clearCheck() {
   CHECK = null;
   ["cve-id", "cve-prod", "cve-fixed"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+  const sel = document.getElementById("threat-pick"); if (sel) sel.value = "";
+  document.getElementById("custom-fields").classList.remove("hidden");
   document.getElementById("cve-affected").checked = false;
   document.getElementById("cve-status").textContent = "";
+  document.getElementById("threat-info").innerHTML = "";
   renderTable();
 }
 
@@ -934,16 +991,22 @@ function renderTable() {
   const rows = [];
   let shown = 0;
   const checkOn = !!CHECK;
-  const tally = { vuln: 0, patched: 0, version: 0, absent: 0, nodata: 0 };
+  const profileMode = checkOn && CHECK.mode === "profile";
+  const tally = profileMode ? { confirmed: 0, needs_checking: 0, patched: 0, not_detected: 0, not_applicable: 0 }
+                            : { vuln: 0, patched: 0, version: 0, absent: 0, nodata: 0 };
   const onlyAff = checkOn && document.getElementById("cve-affected").checked;
   buildAssets().forEach(a => {
     if (FILTER && primaryBucket(a) !== FILTER) return;
     if (SEARCH && !searchHit(assetHaystack(a), SEARCH)) return;
     let pill = "";
-    if (checkOn) {
+    if (profileMode) {
+      const v = checkAssetProfile(a, CHECK.id); tally[v.state]++;
+      if (onlyAff && !THREAT_AFFECTED.has(v.state)) return;
+      pill = `<span class="cv cv-${THREAT_CV[v.state]}" title="${esc(v.detail)}">${THREAT_LABEL[v.state]}</span>`;
+    } else if (checkOn) {
       const v = checkAsset(a); tally[v.state]++;
       if (onlyAff && !CV_AFFECTED.has(v.state)) return;
-      pill = `<span class="cv cv-${v.state}" title="${(v.detail || "").replace(/"/g, "&quot;")}">${CVLABEL[v.state]}</span>`;
+      pill = `<span class="cv cv-${v.state}" title="${esc(v.detail)}">${CVLABEL[v.state]}</span>`;
     }
     shown++;
     const notes = [...new Set(a.ips.flatMap(r => r.notes || []))].join(" · ");
@@ -961,10 +1024,20 @@ function renderTable() {
     <th title="Covered / MDE missing / Not applicable / Identify first — Defender for Endpoint only runs on Windows/Linux hosts">MDE status</th>
     <th title="Device inventory (Defender) + external view (Shodan)">Detected software</th>
     </tr></thead><tbody>${body}</tbody></table>`;
-  if (checkOn) {
+  if (profileMode) {
+    const p = threatById(CHECK.id) || {};
+    const kev = p.exploited ? ` <span class="kev" title="Actively exploited / in CISA KEV">exploited</span>` : "";
+    document.getElementById("cve-status").innerHTML =
+      `<b>${p.name || CHECK.id}</b>${p.cve ? " · " + p.cve : ""}${kev} — ${tally.confirmed} confirmed · ${tally.needs_checking} needs checking · ${tally.patched} patched · ${tally.not_detected} not detected`;
+    const refs = (p.references || []).map((u, i) =>
+      `<a href="${esc(u)}" target="_blank" rel="noopener">advisory${p.references.length > 1 ? " " + (i + 1) : ""}</a>`).join("");
+    document.getElementById("threat-info").innerHTML =
+      (p.fix ? `<span title="${esc(p.fix)}">fix: ${esc(p.fix_date || "see advisory")}</span>` : "") + refs;
+  } else if (checkOn) {
     const lbl = CHECK.cve ? CHECK.cve + " · " : "";
     document.getElementById("cve-status").innerHTML =
-      `${lbl}<b>${CHECK.product}</b> &lt; ${CHECK.fixed} — ${tally.vuln} vulnerable · ${tally.version} version unknown · ${tally.patched} patched · ${tally.absent} not detected · ${tally.nodata} n/a`;
+      `${lbl}<b>${esc(CHECK.product)}</b> &lt; ${esc(CHECK.fixed)} — ${tally.vuln} vulnerable · ${tally.version} version unknown · ${tally.patched} patched · ${tally.absent} not detected · ${tally.nodata} n/a`;
+    document.getElementById("threat-info").innerHTML = "";
   }
   updateFilterStatus(shown);
 }
@@ -1002,7 +1075,7 @@ document.getElementById("search").addEventListener("input", e => {
   SEARCH = e.target.value.trim().toLowerCase();
   if (RUN) renderTable();
 });
-updateScanEnabled(); loadSnippets(); refreshAuth();
+updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth();
 </script>
 </body>
 </html>
