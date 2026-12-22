@@ -1,0 +1,77 @@
+// Phase 1 unit tests for the pure CVE-check logic that lives in the inline
+// script of static/index.html: product aliases, alias-aware search, version
+// compare, and the five-state verdict. These are extracted and evaluated
+// directly from the page so the tests track the shipped code.
+//
+//   run with:  node --test tests/js/
+//
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const html = readFileSync(join(here, "..", "..", "static", "index.html"), "utf8");
+
+// Slice the contiguous block of pure functions (PRODUCT_ALIASES … checkAsset).
+const start = html.indexOf("const PRODUCT_ALIASES");
+const end = html.indexOf("function toggleCve");
+assert.ok(start > 0 && end > start, "could not locate the check functions in index.html");
+const src = html.slice(start, end);
+
+const api = new Function(
+  `var CHECK;${src}
+   return { productMatchers, searchHit, cmpVer, labelVersion, checkAsset,
+            setCheck: c => { CHECK = c; } };`
+)();
+
+const asset = (software, ports = []) => ({ ips: [{ software, mde_software: [], ports }] });
+
+test("aliases: IIS and Internet Information resolve to the same matcher group", () => {
+  assert.deepEqual(api.productMatchers("IIS"), api.productMatchers("Internet Information"));
+  assert.ok(api.productMatchers("IIS").includes("internet information services"));
+});
+
+test("acceptance 7: search 'IIS' and 'Internet Information' hit the same software", () => {
+  const hay = "web01 microsoft internet information services 10.0".toLowerCase();
+  assert.equal(api.searchHit(hay, "iis"), true);
+  assert.equal(api.searchHit(hay, "internet information"), true);
+});
+
+test("nginx/OpenResty and Apache/httpd alias, but Tomcat is not Apache HTTP", () => {
+  assert.ok(api.searchHit("f5 openresty 1.31.1.1", "nginx"));
+  assert.ok(api.searchHit("apache http server 2.4.57", "apache"));
+  assert.equal(api.searchHit("apache tomcat 9.0.98", "apache"), false);
+});
+
+test("cmpVer orders dotted builds numerically", () => {
+  assert.equal(api.cmpVer("8.3.38", "8.3.38"), 0);
+  assert.equal(api.cmpVer("8.4.10", "8.4.29"), -1);
+  assert.equal(api.cmpVer("10.0.19041", "10.0.19042"), -1);
+  assert.equal(api.cmpVer("2.4.57", "2.4.49"), 1);
+});
+
+test("labelVersion pulls the trailing build off a friendly label", () => {
+  assert.equal(api.labelVersion("Microsoft Internet Information Services 10.0.19041"), "10.0.19041");
+  assert.equal(api.labelVersion("nginx"), "");
+});
+
+test("acceptance 8: PHP 8.3.38 is patched, PHP 8.4.10 is vulnerable", () => {
+  api.setCheck({ product: "PHP", fixed: "8.3.38" });
+  assert.equal(api.checkAsset(asset(["PHP 8.3.38"])).state, "patched");
+  api.setCheck({ product: "PHP", fixed: "8.4.29" });
+  assert.equal(api.checkAsset(asset(["PHP 8.4.10"])).state, "vuln");
+});
+
+test("five-state verdict is honest about what we cannot see", () => {
+  // product present, no build at all → version unknown, never patched
+  api.setCheck({ product: "IIS", fixed: "10.0.19042" });
+  assert.equal(api.checkAsset(asset(["Microsoft Internet Information Services"])).state, "version");
+  // product below fix → vulnerable
+  assert.equal(api.checkAsset(asset(["Microsoft Internet Information Services 10.0.19041"])).state, "vuln");
+  // we have software, product absent → not detected
+  assert.equal(api.checkAsset(asset(["nginx 1.24.0"])).state, "absent");
+  // no software signal at all → not applicable (not evaluated), never safe
+  assert.equal(api.checkAsset(asset([], [443])).state, "nodata");
+});

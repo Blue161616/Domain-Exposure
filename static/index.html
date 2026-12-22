@@ -166,8 +166,16 @@
   .cv { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-right: 6px; white-space: nowrap; }
   .cv-vuln { background: var(--b-un); color: var(--ink); }
   .cv-patched { background: rgba(46,160,67,.2); color: #2ea043; border: 1px solid rgba(46,160,67,.5); }
-  .cv-unknown { background: rgba(210,153,34,.2); color: #d29922; border: 1px solid rgba(210,153,34,.5); }
-  .cv-na { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+  .cv-version { background: rgba(210,153,34,.2); color: #d29922; border: 1px solid rgba(210,153,34,.5); }
+  .cv-absent { background: rgba(255,255,255,.04); color: var(--muted); border: 1px solid var(--border); }
+  .cv-nodata { background: transparent; color: #d29922; border: 1px dashed rgba(210,153,34,.5); }
+  .tile .l2 { font-size: 9px; color: #5b6572; letter-spacing: .3px; margin-top: 3px; }
+  details.ipx summary { list-style: none; cursor: pointer; }
+  details.ipx summary::-webkit-details-marker { display: none; }
+  details.ipx .ipmore { font-size: 10px; color: var(--accent); border: 1px solid var(--border);
+    border-radius: 6px; padding: 0 5px; margin-left: 3px; }
+  details.ipx[open] summary { margin-bottom: 4px; }
+  details.ipx > code { margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -532,14 +540,22 @@ async function scan(url) {
 }
 
 function render() {
-  const s = RUN.summary;
   document.getElementById("filterbar").classList.remove("hidden");
   document.getElementById("subtitle").textContent =
     `${(RUN.apexes && RUN.apexes[0]) || RUN.apex || ""} · ${RUN.demo ? "Demo inventory" : "Live asset inventory"}`;
-  document.getElementById("tiles").innerHTML = BUCKETS.map(([k, label]) =>
-    `<div class="tile ${FILTER===k?'active':''}" data-b="${k}" onclick="setFilter('${k}')">
+  // Count assets (not IPs), one per primary bucket, so each tile's number equals
+  // the rows shown when it is clicked. IP totals ride along as a sub-line.
+  const assets = buildAssets();
+  const counts = {}, ipcounts = {};
+  BUCKETS.forEach(([k]) => { counts[k] = 0; ipcounts[k] = 0; });
+  assets.forEach(a => { const b = primaryBucket(a); counts[b]++; ipcounts[b] += a.ips.length; });
+  counts.unresolved = RUN.hosts.filter(h => !(h.ips || []).length).length;
+  document.getElementById("tiles").innerHTML = BUCKETS.map(([k, label]) => {
+    const ipline = ipcounts[k] ? `<div class="l2">${ipcounts[k]} IP${ipcounts[k] === 1 ? "" : "s"}</div>` : "";
+    return `<div class="tile ${FILTER===k?'active':''}" data-b="${k}" onclick="setFilter('${k}')">
        <div class="ic">${TILE_ICONS[k] || ""}</div>
-       <div><div class="n2">${s.buckets[k]||0}</div><div class="l">${label}</div></div></div>`).join("");
+       <div><div class="n2">${counts[k] || 0}</div><div class="l">${label}</div>${ipline}</div></div>`;
+  }).join("");
   const m = MODES[RUN.source_mode] || MODES.public;
   const modeChip = `<div class="src" style="border-color:${m[1]};border-width:2px"><span class="dot" style="background:${m[1]}"></span><b>Data source:</b> ${m[0]}</div>`;
   document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(sourceChip).join("")
@@ -639,7 +655,6 @@ function buildAssets() {
   return assets.filter(a => a.host || hasWebPort(a));
 }
 function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
-function assetBuckets(a) { return new Set(a.ips.map(r => r.bucket)); }
 
 function hostedAt(rec) {
   if (rec.azure_resource_id || /azure|microsoft/i.test(rec.asn_provider || "")) return "Microsoft Azure";
@@ -693,7 +708,27 @@ function assetHaystack(a) {
   return parts.filter(Boolean).join(" ").toLowerCase();
 }
 
-const CVLABEL = { vuln: "Vulnerable", patched: "Patched", unknown: "Unknown", na: "n/a" };
+const CVLABEL = { vuln: "Vulnerable", patched: "Patched", version: "Version unknown",
+                  absent: "Not detected", nodata: "Not applicable" };
+const CV_AFFECTED = new Set(["vuln", "version"]);  // what "only affected" keeps
+// Product aliases, so "IIS" and "Internet Information Services" are one product,
+// and a banner like "OpenResty" counts as nginx. Each group is a set of
+// lower-case substrings; a label matches the group if it contains any of them.
+const PRODUCT_ALIASES = [
+  ["iis", "internet information services", "microsoft-iis", "microsoft internet information"],
+  ["apache http", "apache2", "httpd"],   // Apache HTTP Server — not Tomcat
+  ["nginx", "openresty"],
+  ["php"],
+];
+function productMatchers(input) {
+  const q = String(input || "").trim().toLowerCase();
+  if (!q) return [];
+  for (const group of PRODUCT_ALIASES) {
+    if (group.some(a => q.includes(a) || a.includes(q))) return group;
+  }
+  return [q];
+}
+function searchHit(hay, q) { return productMatchers(q).some(m => hay.includes(m)); }
 function verParts(v) { return String(v || "").split(/[^0-9]+/).filter(Boolean).map(Number); }
 function cmpVer(a, b) {
   const pa = verParts(a), pb = verParts(b);
@@ -709,10 +744,9 @@ function labelVersion(label) {
   return m ? m[0].replace(/_/g, ".") : "";
 }
 function checkAsset(a) {
-  const prod = CHECK.product.toLowerCase();
+  const matchers = productMatchers(CHECK.product);
   const sw = [...new Set(a.ips.flatMap(r => [...(r.mde_software || []), ...(r.software || [])]))];
-  const hasInventory = a.ips.some(r => (r.mde_software || []).length);
-  const matches = sw.filter(s => s.toLowerCase().includes(prod));
+  const matches = sw.filter(s => { const l = s.toLowerCase(); return matchers.some(m => l.includes(m)); });
   if (matches.length) {
     let sawVersion = false;
     for (const s of matches) {
@@ -722,10 +756,13 @@ function checkAsset(a) {
       if (cmpVer(v, CHECK.fixed) < 0) return { state: "vuln", detail: `${s} < ${CHECK.fixed}` };
     }
     return sawVersion ? { state: "patched", detail: `${matches[0]} ≥ ${CHECK.fixed}` }
-                      : { state: "unknown", detail: `${matches[0]} — version unknown` };
+                      : { state: "version", detail: `${matches[0]} — version not seen` };
   }
-  return hasInventory ? { state: "na", detail: "product not in Defender inventory" }
-                      : { state: "unknown", detail: "no software inventory — cannot rule out" };
+  // Product not among what we can see. "Not detected" only when we actually have
+  // a software list to look at; otherwise we have no basis to judge, so it is
+  // "Not applicable" (not evaluated) — never shown as safe.
+  return sw.length ? { state: "absent", detail: "product not in detected software" }
+                   : { state: "nodata", detail: "no software signal — not evaluated" };
 }
 function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
 function runCheck() {
@@ -737,38 +774,58 @@ function runCheck() {
 }
 function clearCheck() {
   CHECK = null;
+  ["cve-id", "cve-prod", "cve-fixed"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
   document.getElementById("cve-affected").checked = false;
   document.getElementById("cve-status").textContent = "";
   renderTable();
+}
+
+// One primary status per asset, so every asset is counted once and lands in a
+// single tile. Order is most-actionable first; Phase 2 replaces this with the
+// real ownership model.
+const BUCKET_PRIORITY = ["owned_unmonitored", "unattributed", "owned_monitored",
+                         "trusted_perimeter", "external_hoster", "unresolved"];
+function primaryBucket(a) {
+  const have = new Set(a.ips.map(r => r.bucket));
+  for (const b of BUCKET_PRIORITY) if (have.has(b)) return b;
+  return a.ips[0] ? a.ips[0].bucket : "unresolved";
+}
+function ipCell(a) {
+  const ips = a.ips.map(r => r.ip);
+  if (!ips.length) return '<span class="muted">—</span>';
+  if (ips.length === 1) return `<code>${ips[0]}</code>`;
+  const rest = ips.slice(1).map(ip => `<code>${ip}</code>`).join("<br>");
+  return `<details class="ipx"><summary><code>${ips[0]}</code> <span class="ipmore">+${ips.length - 1}</span></summary>${rest}</details>`;
 }
 
 function renderTable() {
   const rows = [];
   let shown = 0;
   const checkOn = !!CHECK;
-  const tally = { vuln: 0, patched: 0, unknown: 0, na: 0 };
+  const tally = { vuln: 0, patched: 0, version: 0, absent: 0, nodata: 0 };
   const onlyAff = checkOn && document.getElementById("cve-affected").checked;
   buildAssets().forEach(a => {
-    if (FILTER && !assetBuckets(a).has(FILTER)) return;
-    if (SEARCH && !assetHaystack(a).includes(SEARCH)) return;
+    if (FILTER && primaryBucket(a) !== FILTER) return;
+    if (SEARCH && !searchHit(assetHaystack(a), SEARCH)) return;
     let pill = "";
     if (checkOn) {
       const v = checkAsset(a); tally[v.state]++;
-      if (onlyAff && (v.state === "patched" || v.state === "na")) return;
+      if (onlyAff && !CV_AFFECTED.has(v.state)) return;
       pill = `<span class="cv cv-${v.state}" title="${(v.detail || "").replace(/"/g, "&quot;")}">${CVLABEL[v.state]}</span>`;
     }
     shown++;
     const notes = [...new Set(a.ips.flatMap(r => r.notes || []))].join(" · ");
     const info = notes ? ` <span class="info" title="${notes.replace(/"/g, "&quot;")}">ⓘ</span>` : "";
     const host = pill + (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info;
-    const ipcell = a.ips.map(r => `<code>${r.ip}</code>`).join("<br>") || '<span class="muted">—</span>';
-    rows.push(`<tr><td>${host}</td><td>${ipcell}</td>
+    rows.push(`<tr><td>${host}</td><td>${ipCell(a)}</td>
       <td>${serverHostCell(a)}</td><td>${dnsCell(a)}</td><td>${monitoredCell(a)}</td>
       <td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);
   });
-  if (!FILTER || FILTER === "unresolved") {
+  // Unresolved names (no DNS answer) are not web exposure; keep them out of the
+  // main inventory and show them only when the Unresolved tile is selected.
+  if (FILTER === "unresolved") {
     RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
-      if (SEARCH && !h.hostname.toLowerCase().includes(SEARCH)) return;
+      if (SEARCH && !searchHit(h.hostname.toLowerCase(), SEARCH)) return;
       shown++;
       rows.push(`<tr><td>${h.hostname} <span class="info" title="no A/AAAA record (${h.discovered_via})">ⓘ</span></td>
         <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>
@@ -784,7 +841,7 @@ function renderTable() {
   if (checkOn) {
     const lbl = CHECK.cve ? CHECK.cve + " · " : "";
     document.getElementById("cve-status").innerHTML =
-      `${lbl}<b>${CHECK.product}</b> &lt; ${CHECK.fixed} — ${tally.vuln} vulnerable · ${tally.unknown} unknown · ${tally.patched} patched · ${tally.na} n/a`;
+      `${lbl}<b>${CHECK.product}</b> &lt; ${CHECK.fixed} — ${tally.vuln} vulnerable · ${tally.version} version unknown · ${tally.patched} patched · ${tally.absent} not detected · ${tally.nodata} n/a`;
   }
   updateFilterStatus(shown);
 }
