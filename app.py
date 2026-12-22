@@ -106,6 +106,19 @@ def api_domains():
             token, _ = auth.domain_token(cfg, _TOKEN_CACHE)
         except Exception:
             token = None
+    if not token and cfg.configured:
+        # Signed in but no domain token → the scope isn't consented, which is a
+        # different (and more actionable) answer than "not signed in".
+        account = None
+        try:
+            account = auth.signed_in_account(cfg, _TOKEN_CACHE)
+        except Exception:
+            account = None
+        if account:
+            return jsonify({
+                "domains": [], "status": "not_authorised",
+                "reason": "Domain.Read.All is missing — add it to the app registration and grant admin consent",
+            })
     domains, res = fetch_verified_domains(token)
     return jsonify({"domains": domains, "status": res.status.value, "reason": res.reason or ""})
 

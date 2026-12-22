@@ -293,7 +293,11 @@ function updateScanEnabled() { document.getElementById("scan").disabled = !docum
 async function loadLiveDomains() {
   try {
     const r = await (await fetch("/api/domains")).json();
-    if (r.domains && r.domains.length) setDomains(r.domains);
+    if (r.domains && r.domains.length) { setDomains(r.domains); return; }
+    if (r.reason && !DOMAINS.length) {  // surface why the picker is empty, right in the box
+      const sel = document.getElementById("url");
+      if (sel.options.length && !sel.value) sel.options[0].textContent = r.reason;
+    }
   } catch (e) {}
 }
 
