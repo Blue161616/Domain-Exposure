@@ -341,14 +341,14 @@
 
   <div id="setup">
   <div class="tabs">
-    <div class="tab on" data-mode="import" onclick="setMode('import')">Import the exports</div>
-    <div class="tab" data-mode="live" onclick="setMode('live')">Pull live with an app registration</div>
+    <div class="tab" data-mode="import" onclick="setMode('import')">Import the exports</div>
+    <div class="tab on" data-mode="live" onclick="setMode('live')">Pull live with an app registration</div>
     <div class="spacer" style="flex:1"></div>
     <div class="note" style="align-self:center">Files or paste. Nothing to register.</div>
   </div>
 
   <!-- IMPORT MODE -->
-  <div id="mode-import">
+  <div id="mode-import" class="hidden">
     <div class="panels">
       <div class="panel fill">
         <h3>Your public domains</h3>
@@ -430,7 +430,7 @@
   </div>
 
   <!-- LIVE MODE -->
-  <div id="mode-live" class="hidden">
+  <div id="mode-live">
     <div class="live-card">
       <div class="live-fields">
         <label>Client ID
@@ -538,7 +538,7 @@ function providerIcon(name) {
   if (!n || n === "unknown") return SERVER_GLYPH;
   return cloudGlyph("#8b95a5");
 }
-let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [], TAB = "actnow", THREATS = [];
+let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "live", SNIPS = {}, DOMAINS = [], TAB = "actnow", THREATS = [];
 // Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
 let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false }, THREATFILTER = null;
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
