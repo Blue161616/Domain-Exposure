@@ -467,7 +467,7 @@ function providerIcon(name) {
 }
 let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [], TAB = "actnow", THREATS = [];
 // Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
-let INVF = { own: "", type: "", mde: "", threat: "", cve: false }, THREATFILTER = null;
+let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false }, THREATFILTER = null;
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
 function normDomain(s) {
@@ -694,7 +694,10 @@ function renderThreatTiles(assets) {
   };
   const head = m.groups.map(g => `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}')">
     <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`).join("");
-  const seen = m.groups.map(g => `<td><span class="num ${g.seen ? "neu" : "nil"}">${g.seen} of ${g.total}</span></td>`).join("");
+  const swOn = g => INVF.sw && !THREATFILTER && !INVF.threat && !INVF.cve && INVF.own === g.own && INVF.mde === g.mde;
+  const seen = m.groups.map(g => `<td${swOn(g) ? ' class="on"' : ""}>${g.seen
+    ? `<button class="num neu" onclick="pickCell('${g.own}','${g.mde}','','',false,true)">${g.seen} of ${g.total}</button>`
+    : `<span class="num nil">${g.seen} of ${g.total}</span>`}</td>`).join("");
   const cveOn = g => INVF.cve && !THREATFILTER && !INVF.threat && INVF.own === g.own && INVF.mde === g.mde;
   const cves = m.groups.map(g => `<td${cveOn(g) ? ' class="on"' : ""}>${g.cves
     ? `<button class="num" onclick="pickCell('${g.own}','${g.mde}','','',true)">${g.cves} asset${g.cves === 1 ? "" : "s"}</button>`
@@ -722,11 +725,11 @@ function renderThreatTiles(assets) {
 let SHOW_SOURCES = false;
 function toggleSources() { SHOW_SOURCES = !SHOW_SOURCES; render(); }
 // Drill into one matrix cell. Other filters are reset so the row count matches the number clicked.
-function pickCell(own, mde, id, verdict, cve) {
+function pickCell(own, mde, id, verdict, cve, sw) {
   FILTER = null; SEARCH = "";
   const sb = document.getElementById("search"); if (sb) sb.value = "";
   const ca = document.getElementById("cve-affected"); if (ca) ca.checked = false;
-  INVF = { own, type: "", mde, threat: "", cve: !!cve };
+  INVF = { own, type: "", mde, threat: "", cve: !!cve, sw: !!sw };
   THREATFILTER = id ? { id, verdict } : null;
   TAB = "inventory";
   render();
@@ -1265,7 +1268,7 @@ function updateFilterStatus(shown, noun = "asset") {
   const el = document.getElementById("filterstatus");
   if (!el) return;
   const word = `${shown} ${noun}${shown === 1 ? "" : "s"}`;
-  const active = FILTER || SEARCH || THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve;
+  const active = FILTER || SEARCH || THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw;
   if (active) {
     const bits = [];
     if (THREATFILTER) { const p = threatById(THREATFILTER.id) || {}; bits.push(`${p.name || THREATFILTER.id} = ${THREAT_LABEL[THREATFILTER.verdict] || THREATFILTER.verdict}`); }
@@ -1273,6 +1276,7 @@ function updateFilterStatus(shown, noun = "asset") {
     if (INVF.type) bits.push(`type ${INVF.type}`);
     if (INVF.mde) bits.push(`MDE ${INVF.mde}`);
     if (INVF.cve) bits.push(`with a known CVE`);
+    if (INVF.sw) bits.push(`with identified software`);
     if (INVF.threat) bits.push(`affected by ${(threatById(INVF.threat) || {}).name || INVF.threat}`);
     if (SEARCH) bits.push(`“${SEARCH}”`);
     el.innerHTML = `${word} · ${bits.join(" + ")} · <a onclick="clearFilters()">clear</a>`;
@@ -1281,7 +1285,7 @@ function updateFilterStatus(shown, noun = "asset") {
   }
 }
 function clearFilters() {
-  FILTER = null; SEARCH = ""; THREATFILTER = null; INVF = { own: "", type: "", mde: "", threat: "", cve: false };
+  FILTER = null; SEARCH = ""; THREATFILTER = null; INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false };
   const sb = document.getElementById("search"); if (sb) sb.value = "";
   render();
 }
@@ -1291,6 +1295,7 @@ function passInvFilters(a) {
   if (INVF.type && pick5(a.ips.map(r => r.asset_type || ""), TYPE5) !== INVF.type) return false;
   if (!mdeMatch5(a, INVF.mde)) return false;
   if (INVF.cve && !a.ips.some(r => (r.vulns || []).length || (r.mde_vulns || []).length)) return false;
+  if (INVF.sw && !a.ips.some(r => (r.software || []).length || (r.mde_software || []).length)) return false;
   if (INVF.threat) { const st = checkAssetProfile(a, INVF.threat).state; if (st !== "confirmed" && st !== "needs_checking") return false; }
   return true;
 }
@@ -1302,7 +1307,7 @@ function invFilterBar() {
   const mdeSel = `<select onchange="setInvFilter('mde',this.value)">${opt("", INVF.mde, "MDE: all")}${opt("covered", INVF.mde, "Covered")}${opt("uncovered", INVF.mde, "Not covered")}${opt("mde_missing", INVF.mde, "MDE missing")}${opt("identify_first", INVF.mde, "Identify first")}${opt("not_applicable", INVF.mde, "Not applicable")}${opt("third_party", INVF.mde, "Third party")}</select>`;
   const thrOpts = THREATS.map(p => opt(p.id, INVF.threat, `Affected: ${p.name}`)).join("");
   const thrSel = `<select onchange="setInvFilter('threat',this.value)">${opt("", INVF.threat, "Threat: all")}${thrOpts}</select>`;
-  const clr = (THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve)
+  const clr = (THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw)
     ? ` <a class="lnk" onclick="clearFilters()">clear filters</a>` : "";
   return `<div class="invfilters">${ownSel}${typeSel}${mdeSel}${thrSel}${clr}</div>`;
 }
