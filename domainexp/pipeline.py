@@ -9,6 +9,7 @@ import concurrent.futures as cf
 import uuid
 from dataclasses import dataclass
 
+from .asn import provider_from_owner
 from .classify import attribute_ip, build_trusted_networks
 from .discovery.apex import (
     crtsh_subdomains,
@@ -19,11 +20,12 @@ from .discovery.apex import (
 from .discovery.resolve import resolve_host
 from .discovery.subfinder import run_subfinder
 from .geo import geolocate
-from .imports import parse_azure, parse_defender, parse_entra
-from .model import HostRecord, Run, SourceResult, SourceStatus
+from .imports import parse_azure, parse_defender, parse_defender_software, parse_entra
+from .model import Bucket, HostRecord, Run, SourceResult, SourceStatus
 from .sources.azure_ips import fetch_azure_public_ips
-from .sources.mde import fetch_mde_internet_facing
+from .sources.mde import fetch_mde_internet_facing, fetch_mde_software
 from .sources.named_locations import fetch_trusted_named_locations
+from .sources.shodan_db import enrich as shodan_enrich
 
 
 @dataclass
@@ -112,6 +114,38 @@ def _attach_geo(ip_records: dict) -> None:
             rec.country = g.get("country", "")
             rec.city = g.get("city", "")
             rec.geo_org = g.get("org", "")
+            rec.asn = g.get("asn", "")
+
+
+def _apply_geo_provider(ip_records: dict) -> None:
+    """Tag still-unclassified IPs with their network owner (Microsoft/AWS/…) from
+    the geo lookup's ASN/org, so cloud-hosted IPs aren't left 'unknown'. Says who
+    hosts the IP, not that the tenant owns it."""
+    for rec in ip_records.values():
+        if rec.asn_provider:  # a curated CIDR already named it
+            continue
+        name = provider_from_owner(rec.asn, rec.geo_org)
+        if not name:
+            continue
+        rec.asn_provider = name
+        if rec.bucket == Bucket.UNATTRIBUTED:
+            rec.bucket = Bucket.EXTERNAL_HOSTER
+            rec.notes = [n for n in rec.notes if "no owned/trusted" not in n]
+            rec.notes.append(f"Hosted on {name} (by network owner) — not asserted as yours")
+
+
+def _attach_shodan(ip_records: dict) -> None:
+    """Best-effort: open ports / software / known CVEs from Shodan InternetDB."""
+    try:
+        data = shodan_enrich(list(ip_records))
+    except Exception:  # pragma: no cover - defensive
+        return
+    for ip, rec in ip_records.items():
+        d = data.get(ip)
+        if d:
+            rec.ports = d.get("ports", [])
+            rec.software = d.get("software", [])
+            rec.vulns = d.get("vulns", [])
 
 
 def _sources_from_imports(imports: dict):
@@ -129,14 +163,25 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         if imports:
             run.source_mode = "import"
             azure_map, mde_map, nl_ranges, results = _sources_from_imports(imports)
+            software_map = parse_defender_software(imports.get("defender_software", ""))
         else:
             run.source_mode = "live" if (tokens.graph or tokens.arm) else "public"
             azure_map, mde_map, nl_ranges, results = _fetch_sources(config, tokens)
+            software_map, _ = fetch_mde_software(tokens.graph) if tokens.graph else ({}, None)
         run.sources = results
         trusted_nets = build_trusted_networks(nl_ranges)
         for ip in sorted(all_ips):
-            run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+            run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
+        # Owned IPs (Azure public IPs, Defender devices) that no discovered
+        # hostname resolves to still belong in the picture — show them too.
+        for ip in sorted(set(azure_map) | set(mde_map)):
+            if ip and ip not in run.ip_records:
+                rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
+                rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
+                run.ip_records[ip] = rec
         _attach_geo(run.ip_records)
+        _apply_geo_provider(run.ip_records)
+        _attach_shodan(run.ip_records)
         run.status = "done"
     except Exception as exc:  # pragma: no cover - defensive
         run.status = "error"
@@ -187,6 +232,21 @@ def demo_run() -> Run:
     for ip, rec in run.ip_records.items():
         if ip in demo_geo:
             rec.lat, rec.lon, rec.country, rec.city = demo_geo[ip]
+
+    demo_sw = {
+        "20.50.1.10": {"software": ["Microsoft IIS 10.0"], "ports": [80, 443],
+                       "mde_software": ["Microsoft IIS 10.0.19041", "OpenSSL 1.1.1k", "PowerShell 7.4"]},
+        "104.16.5.5": {"software": ["nginx"], "ports": [80, 443]},
+        "203.0.113.99": {"software": ["Apache HTTP Server 2.4.49"], "ports": [80],
+                         "vulns": ["CVE-2021-41773"]},
+    }
+    for ip, rec in run.ip_records.items():
+        d = demo_sw.get(ip)
+        if d:
+            rec.software = d.get("software", [])
+            rec.ports = d.get("ports", [])
+            rec.vulns = d.get("vulns", [])
+            rec.mde_software = d.get("mde_software", [])
 
     run.sources = [
         SourceResult("azure_public_ips", SourceStatus.OK, count=len(azure_map)),

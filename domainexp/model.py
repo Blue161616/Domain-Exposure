@@ -60,6 +60,7 @@ class IpRecord:
     mde_device: str = ""  # device DNS name if an MDE internet-facing device sits here
     mde_onboarding: str = ""
     mde_os: str = ""  # OS from Defender (passive — only for monitored devices)
+    mde_software: list[str] = field(default_factory=list)  # Defender TVM inventory
     named_location: str = ""  # trusted named-location display name
     asn_provider: str = ""  # known hoster/CDN name, if classified
     is_cdn: bool = False
@@ -69,6 +70,11 @@ class IpRecord:
     country: str = ""
     city: str = ""
     geo_org: str = ""
+    asn: str = ""  # network owner string from ip-api (for owner attribution)
+    # Shodan InternetDB (external view — open ports, software, known CVEs)
+    ports: list[int] = field(default_factory=list)
+    software: list[str] = field(default_factory=list)
+    vulns: list[str] = field(default_factory=list)
     bucket: Bucket = Bucket.UNATTRIBUTED
     notes: list[str] = field(default_factory=list)
 

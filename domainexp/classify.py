@@ -45,8 +45,10 @@ def attribute_ip(
     azure_map: dict,
     mde_map: dict,
     trusted_nets: list,
+    software_map: dict | None = None,
 ) -> IpRecord:
-    """Build an attributed IpRecord for one IP. Maps are keyed by IP string."""
+    """Build an attributed IpRecord for one IP. Maps are keyed by IP string;
+    ``software_map`` (Defender TVM inventory) is keyed by lower-case device name."""
     rec = IpRecord(ip=ip, version=_ip_version(ip))
 
     az = azure_map.get(ip)
@@ -59,6 +61,8 @@ def attribute_ip(
         rec.mde_device = mde.get("device", "") or mde.get("computerDnsName", "") or "device"
         rec.mde_onboarding = mde.get("onboarding", "") or mde.get("onboardingStatus", "")
         rec.mde_os = mde.get("os", "") or mde.get("osplatform", "")
+        if software_map:
+            rec.mde_software = list(software_map.get(rec.mde_device.lower(), []))
 
     named = _in_trusted(ip, trusted_nets)
     if named:

@@ -21,7 +21,7 @@ from flask import (
 from domainexp import auth
 from domainexp.config import ARM_SCOPE, load_config
 from domainexp.imports import SNIPPETS
-from domainexp.pipeline import Tokens, run_scan
+from domainexp.pipeline import Tokens, _fetch_sources, run_scan
 from domainexp.sources.domains import fetch_verified_domains
 
 try:
@@ -94,6 +94,40 @@ def api_me():
             "error": error,
         }
     )
+
+
+def _source_json(r):
+    return {
+        "name": r.name,
+        "status": r.status.value,
+        "count": getattr(r, "count", 0) or 0,
+        "reason": getattr(r, "reason", "") or "",
+    }
+
+
+@app.route("/api/sources")
+def api_sources():
+    """Pull the live sources once (no scan) so their status shows right after
+    sign-in — not only the signed-in user and the domain list."""
+    cfg = _cfg()
+    account = None
+    if cfg.configured:
+        try:
+            account = auth.signed_in_account(cfg, _TOKEN_CACHE)
+        except Exception:
+            account = None
+    if not account:
+        return jsonify({"signed_in": False, "sources": []})
+    g, _ = auth.graph_token(cfg, _TOKEN_CACHE)
+    a, _ = auth.arm_token(cfg, _TOKEN_CACHE)
+    _, _, _, results = _fetch_sources(CONFIG, Tokens(graph=g, arm=a))
+    dt, _ = auth.domain_token(cfg, _TOKEN_CACHE)
+    _, dres = fetch_verified_domains(dt)
+    return jsonify({
+        "signed_in": True,
+        "account": account.get("username", ""),
+        "sources": [_source_json(r) for r in results] + [_source_json(dres)],
+    })
 
 
 @app.route("/api/domains")

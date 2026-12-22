@@ -27,6 +27,9 @@ MDE_KQL = """DeviceInfo
           OSPlatform, OSVersion,
           PublicScannedIp = tostring(AF.InternetFacingPublicScannedIp)"""
 
+MDE_SOFTWARE_KQL = """DeviceTvmSoftwareInventory
+| project DeviceName, SoftwareVendor, SoftwareName, SoftwareVersion"""
+
 AZURE_PS = (
     'Search-AzGraph -First 1000 -Query "Resources '
     "| where type =~ 'microsoft.network/publicipaddresses' "
@@ -53,7 +56,16 @@ $rows = foreach ($loc in (Invoke-MgGraphRequest -Method GET `
 }
 $rows | Export-Csv -NoTypeInformation -Encoding UTF8 .\\entra-trusted-locations.csv"""
 
-SNIPPETS = {"mde_kql": MDE_KQL, "azure_ps": AZURE_PS, "entra_ps": ENTRA_PS}
+SNIPPETS = {
+    "mde_kql": MDE_KQL,
+    "mde_software_kql": MDE_SOFTWARE_KQL,
+    "azure_ps": AZURE_PS,
+    "entra_ps": ENTRA_PS,
+}
+
+
+def _software_label(vendor: str, name: str, version: str) -> str:
+    return " ".join(x for x in [vendor.title() if vendor else "", name, version] if x).strip()
 
 
 # ── csv helpers ──────────────────────────────────────────────────────────────
@@ -122,6 +134,26 @@ def parse_defender(text: str):
                     "os": os_str,
                 }
     return out, SourceResult(name, SourceStatus.OK, count=len(out))
+
+
+def parse_defender_software(text: str) -> dict[str, list[str]]:
+    """Defender TVM software-inventory CSV → {lower-case device: ["Vendor Name Version"]}.
+
+    Pure parsing; attaches to a monitored IP later by device name. Empty when no
+    export is given (the column just stays blank)."""
+    out: dict[str, list[str]] = {}
+    if not (text or "").strip():
+        return out
+    for row in _rows(text):
+        dev = _first(row, "devicename").lower()
+        sname = _first(row, "softwarename")
+        if not dev or not sname:
+            continue
+        label = _software_label(_first(row, "softwarevendor"), sname, _first(row, "softwareversion"))
+        out.setdefault(dev, [])
+        if label and label not in out[dev]:
+            out[dev].append(label)
+    return out
 
 
 def parse_azure(text: str):
