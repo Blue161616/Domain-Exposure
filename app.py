@@ -210,6 +210,13 @@ def api_snippets():
     return jsonify(SNIPPETS)
 
 
+@app.route("/api/threats")
+def api_threats():
+    """Threat profiles (verified facts + references) for the Act-now picker."""
+    from domainexp.threats import profile_meta
+    return jsonify({"profiles": profile_meta()})
+
+
 @app.route("/api/scan", methods=["POST"])
 def api_scan():
     data = request.get_json(force=True, silent=True) or {}

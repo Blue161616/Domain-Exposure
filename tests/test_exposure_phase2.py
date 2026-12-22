@@ -1,0 +1,113 @@
+"""Phase 2 — ownership, asset type and MDE status. Covers the spec's acceptance
+tests 1–6 plus the ownership edges and the demo integration. No network."""
+from __future__ import annotations
+
+from domainexp.exposure import (
+    Ownership, AssetType, MdeStatus,
+    apply_exposure, classify_ownership, classify_asset_type, classify_mde,
+)
+from domainexp.model import IpRecord
+from domainexp.pipeline import demo_run
+
+
+def _rec(**kw) -> IpRecord:
+    rec = IpRecord(ip=kw.pop("ip", "203.0.113.1"))
+    for k, v in kw.items():
+        setattr(rec, k, v)
+    return rec
+
+
+# ── acceptance test 1: IIS, ours, no MDE, type unproven → Identify first ──────
+
+def test_t1_iis_in_range_no_mde_unproven_type():
+    rec = _rec(named_location="HQ", software=["Microsoft IIS 10.0"])  # in a trusted range
+    apply_exposure(rec, hostnames=["www.example.com"])
+    assert rec.ownership == Ownership.OURS.value
+    assert rec.asset_type == AssetType.UNKNOWN.value        # IIS banner is not proof of a VM
+    assert rec.asset_type_confidence == "low"
+    assert rec.mde_status == MdeStatus.IDENTIFY_FIRST.value  # never "MDE missing" for unproven type
+
+
+# ── acceptance test 2: confirmed Windows VM, ours, no MDE → MDE missing ───────
+
+def test_t2_confirmed_windows_vm_no_mde():
+    rec = _rec(azure_resource_id="web-pip", azure_os_type="Windows", azure_vm_name="WEB01")
+    apply_exposure(rec)
+    assert rec.asset_type == AssetType.WINDOWS_HOST.value
+    assert rec.asset_type_confidence == "high"
+    assert rec.mde_status == MdeStatus.MDE_MISSING.value
+
+
+# ── acceptance test 3: VPN gateway sharing its IP with a laptop → not Covered ─
+
+def test_t3_vpn_sharing_ip_with_laptop_not_covered():
+    rec = _rec(named_location="HQ", mde_device="LAPTOP-7", mde_device_type="Workstation",
+               mde_os="Windows11", mde_internet_facing=False)
+    apply_exposure(rec, hostnames=["vpn.example.com"])
+    assert rec.mde_status != MdeStatus.COVERED.value          # the point of the test
+    assert rec.mde_status == MdeStatus.IDENTIFY_FIRST.value    # ours, type not confirmed
+
+
+def test_t3_server_behind_same_nat_also_not_covered():
+    # A server whose only MDE link is the shared egress IP, no host evidence.
+    rec = _rec(azure_resource_id="",  named_location="HQ", mde_device="SOMEHOST",
+               mde_internet_facing=False, software=["nginx"])
+    apply_exposure(rec, hostnames=["app.example.com"])
+    assert rec.mde_status != MdeStatus.COVERED.value
+
+
+# ── acceptance test 4: WAF with two backends, one without MDE ──────────────────
+
+def test_t4_waf_backends_evaluated_separately():
+    rec = _rec(azure_resource_id="api-pip", azure_backend_hosts=["api-0", "api-1"])
+    apply_exposure(rec, monitored_devices={"api-0"})
+    assert rec.asset_type == AssetType.WAF_LB.value
+    assert rec.mde_status == MdeStatus.NOT_APPLICABLE.value     # the front end
+    by_host = {b["host"]: b["mde_status"] for b in rec.backends}
+    assert by_host == {"api-0": MdeStatus.COVERED.value, "api-1": MdeStatus.MDE_MISSING.value}
+
+
+# ── acceptance test 5: firewall VM reported as Linux → Not applicable ─────────
+
+def test_t5_firewall_vm_as_linux_is_network_device():
+    rec = _rec(azure_resource_id="fw-pip", azure_os_type="Linux", azure_image_publisher="fortinet")
+    t, conf, _ = classify_asset_type(rec)
+    assert t is AssetType.NETWORK_DEVICE and conf == "high"
+    apply_exposure(rec)
+    assert rec.mde_status == MdeStatus.NOT_APPLICABLE.value
+
+
+# ── acceptance test 6: Azure IP not in the import → Ownership unclear ──────────
+
+def test_t6_azure_ip_not_imported_is_unclear():
+    rec = _rec(asn_provider="Microsoft Azure", is_cdn=False)  # not in azure_public_ips
+    assert classify_ownership(rec) is Ownership.UNCLEAR
+    apply_exposure(rec)
+    assert rec.mde_status == MdeStatus.THIRD_PARTY.value  # not ours to monitor
+
+
+def test_cdn_and_unknown_are_third_party():
+    cdn = _rec(asn_provider="Cloudflare", is_cdn=True)
+    assert classify_ownership(cdn) is Ownership.THIRD_PARTY
+    unknown = _rec()  # no provider, not imported
+    assert classify_ownership(unknown) is Ownership.THIRD_PARTY
+
+
+def test_covered_requires_host_evidence():
+    # Confirmed host by azure osType + an MDE device → Covered.
+    rec = _rec(azure_resource_id="w", azure_os_type="Windows", mde_device="WEB01",
+               mde_internet_facing=True)
+    apply_exposure(rec)
+    assert rec.mde_status == MdeStatus.COVERED.value
+
+
+# ── demo integration: every MDE status present, and a dangling CNAME ──────────
+
+def test_demo_shows_all_statuses_and_dangling():
+    run = demo_run()
+    statuses = {r.mde_status for r in run.ip_records.values()}
+    assert {"covered", "mde_missing", "not_applicable", "identify_first"} <= statuses
+    assert any(h.dangling and h.cname for h in run.hosts)
+    # The WAF front end is N/A with per-backend evaluation.
+    waf = next(r for r in run.ip_records.values() if r.asset_type == "waf_lb" and r.ownership == "ours")
+    assert waf.mde_status == "not_applicable" and waf.backends

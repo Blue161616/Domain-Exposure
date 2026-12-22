@@ -23,24 +23,31 @@ MDE_KQL = """DeviceInfo
 | where Timestamp > ago(30d)
 | summarize arg_max(Timestamp, *) by DeviceId
 | extend AF = parse_json(AdditionalFields)
-| project DeviceName, DeviceId, OnboardingStatus, IsInternetFacing, PublicIP,
+| project DeviceName, DeviceId, DeviceType, OnboardingStatus, IsInternetFacing, PublicIP,
           OSPlatform, OSVersion,
           PublicScannedIp = tostring(AF.InternetFacingPublicScannedIp)"""
 
 MDE_SOFTWARE_KQL = """DeviceTvmSoftwareInventory
 | project DeviceName, SoftwareVendor, SoftwareName, SoftwareVersion"""
 
-AZURE_PS = (
-    'Search-AzGraph -First 1000 -Query "Resources '
-    "| where type =~ 'microsoft.network/publicipaddresses' "
-    "| join kind=leftouter (ResourceContainers "
-    "| where type =~ 'microsoft.resources/subscriptions' "
-    "| project subscriptionId, subscriptionName = name) on subscriptionId "
-    "| project name, ipAddress = tostring(properties.ipAddress), "
-    "sku = tostring(sku.name), owner = tostring(tags['owner']), subscriptionName, "
-    "associatedTo = tostring(split(tostring(properties.ipConfiguration.id), '/')[8])\" "
-    "| Export-Csv -NoTypeInformation -Path azure-public-ips.csv"
-)
+MDE_VULN_KQL = """DeviceTvmSoftwareVulnerabilities
+| summarize by DeviceName, DeviceId, SoftwareVendor, SoftwareName, SoftwareVersion,
+            CveId, VulnerabilitySeverityLevel"""
+
+# Public IPs enriched with the resource and, where the IP attaches to a VM, the
+# VM's name, OS type and image publisher (publicIP → NIC → VM joins). Reader on
+# the subscriptions is enough — no app registration. IPs fronted by a load
+# balancer or app gateway leave the VM columns blank (no single VM behind them).
+AZURE_PS = '''Search-AzGraph -First 1000 -Query @"
+Resources
+| where type =~ 'microsoft.network/publicipaddresses' and isnotempty(properties.ipAddress)
+| extend ipConfigId = tolower(tostring(properties.ipConfiguration.id))
+| extend nicId = iff(ipConfigId has '/ipconfigurations/', substring(ipConfigId, 0, indexof(ipConfigId, '/ipconfigurations/')), '')
+| join kind=leftouter (ResourceContainers | where type =~ 'microsoft.resources/subscriptions' | project subscriptionId, subscriptionName = name) on subscriptionId
+| join kind=leftouter (Resources | where type =~ 'microsoft.network/networkinterfaces' | extend nicId = tolower(id) | project nicId, vmId = tolower(tostring(properties.virtualMachine.id))) on nicId
+| join kind=leftouter (Resources | where type =~ 'microsoft.compute/virtualmachines' | extend vmId = tolower(id) | project vmId, vmName = name, osType = tostring(properties.storageProfile.osDisk.osType), imagePublisher = tostring(properties.storageProfile.imageReference.publisher)) on vmId
+| project name, ipAddress = tostring(properties.ipAddress), sku = tostring(sku.name), owner = tostring(tags['owner']), resourceId = id, resourceGroup, subscriptionName, attachedTo = tostring(split(tostring(properties.ipConfiguration.id), '/')[8]), vmName, osType, imagePublisher
+"@ | Export-Csv -NoTypeInformation -Path azure-public-ips.csv'''
 
 ENTRA_PS = """# Trusted IP named locations, one row per CIDR.
 Connect-MgGraph -Scopes Policy.Read.All -NoWelcome
@@ -62,6 +69,7 @@ $rows | Export-Csv -NoTypeInformation -Encoding UTF8 .\\entra-trusted-locations.
 SNIPPETS = {
     "mde_kql": MDE_KQL,
     "mde_software_kql": MDE_SOFTWARE_KQL,
+    "mde_vuln_kql": MDE_VULN_KQL,
     "azure_ps": AZURE_PS,
     "entra_ps": ENTRA_PS,
 }
@@ -105,6 +113,27 @@ def _looks_like_ip(value: str) -> bool:
     return bool(_IP_RE.match(value or ""))
 
 
+def _split_hosts(value: str) -> list[str]:
+    """Split a multi-host cell (';', ',' or whitespace separated) into a list."""
+    return [h for h in re.split(r"[;,\s]+", (value or "").strip()) if h]
+
+
+def _header_keys(rows: list[dict]) -> set[str]:
+    """Normalised column names present in a parsed CSV (every row shares them)."""
+    return set(rows[0].keys()) if rows else set()
+
+
+def _missing(header: set[str], wanted: list[tuple[str, str]]) -> list[str]:
+    """Friendly names of the wanted columns that this export does not carry.
+
+    Honest-by-construction: a column that is absent is reported, not silently
+    treated as empty, so the UI can say which signal is unavailable.
+    """
+    return [label for aliases, label in
+            [((a.split("|")), lbl) for a, lbl in wanted]
+            if not any(k in header for k in aliases)]
+
+
 # ── parsers ──────────────────────────────────────────────────────────────────
 
 def parse_defender(text: str):
@@ -120,6 +149,7 @@ def parse_defender(text: str):
     rows = _rows(text)
     if not rows:
         return {}, SourceResult(name, SourceStatus.ERROR, "could not parse Defender CSV (need a header row)")
+    header = _header_keys(rows)
     out: dict[str, dict] = {}
     for row in rows:
         device = _first(row, "devicename", "name") or "device"
@@ -132,11 +162,14 @@ def parse_defender(text: str):
             if ip and _looks_like_ip(ip):
                 out[ip] = {
                     "device": device,
+                    "device_id": _first(row, "deviceid"),
+                    "device_type": _first(row, "devicetype"),
                     "onboarding": onboarding,
                     "internet_facing": facing,
                     "os": os_str,
                 }
-    return out, SourceResult(name, SourceStatus.OK, count=len(out))
+    missing = _missing(header, [("deviceid", "DeviceId"), ("devicetype", "DeviceType")])
+    return out, SourceResult(name, SourceStatus.OK, count=len(out), missing_fields=missing)
 
 
 def parse_defender_software(text: str) -> dict[str, list[str]]:
@@ -159,6 +192,34 @@ def parse_defender_software(text: str) -> dict[str, list[str]]:
     return out
 
 
+def parse_defender_vulnerabilities(text: str) -> dict[str, list[dict]]:
+    """Defender TVM vulnerabilities CSV (DeviceTvmSoftwareVulnerabilities)
+    → {lower-case device: [{cve, software, version, severity}]}.
+
+    Keyed by device name so it attaches to a monitored IP later, like the
+    software inventory. These are Defender-asserted known CVEs on the device —
+    distinct from the external Shodan view. Empty when no export is given."""
+    out: dict[str, list[dict]] = {}
+    if not (text or "").strip():
+        return out
+    for row in _rows(text):
+        dev = _first(row, "devicename").lower()
+        cve = _first(row, "cveid", "cve")
+        if not dev or not cve:
+            continue
+        entry = {
+            "cve": cve,
+            "software": _software_label(
+                _first(row, "softwarevendor"), _first(row, "softwarename"), ""),
+            "version": _first(row, "softwareversion"),
+            "severity": _first(row, "vulnerabilityseveritylevel", "severity"),
+        }
+        out.setdefault(dev, [])
+        if entry not in out[dev]:
+            out[dev].append(entry)
+    return out
+
+
 def parse_azure(text: str):
     """Azure public-IP CSV (portal 'Export to CSV' or the Resource Graph script)
     → {ip: {resource_id, name, sku, associated}}."""
@@ -168,6 +229,7 @@ def parse_azure(text: str):
     rows = _rows(text)
     if not rows:
         return {}, SourceResult(name, SourceStatus.ERROR, "could not parse Azure CSV (need a header row)")
+    header = _header_keys(rows)
     out: dict[str, dict] = {}
     for row in rows:
         ip = _first(row, "ipaddress", "ip")
@@ -181,9 +243,20 @@ def parse_azure(text: str):
             "owner_tag": _first(row, "owner", "ownertag"),
             "name": res_name,
             "sku": _first(row, "sku"),
-            "associated": _first(row, "associatedto"),
+            "associated": _first(row, "associatedto", "attachedto"),
+            "resource_group": _first(row, "resourcegroup"),
+            "vm_name": _first(row, "vmname"),
+            "os_type": _first(row, "ostype"),
+            "image_publisher": _first(row, "imagepublisher"),
+            "backend_hosts": _split_hosts(_first(row, "backendhosts", "backends", "backendpool")),
         }
-    return out, SourceResult(name, SourceStatus.OK, count=len(out))
+    missing = _missing(header, [
+        ("resourcegroup", "resourceGroup"),
+        ("vmname", "vmName"),
+        ("ostype", "osType"),
+        ("imagepublisher", "imagePublisher"),
+    ])
+    return out, SourceResult(name, SourceStatus.OK, count=len(out), missing_fields=missing)
 
 
 def parse_entra(text: str):
