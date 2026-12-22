@@ -11,7 +11,7 @@ from domainexp.discovery.resolve import classify_ns
 from domainexp.software_filter import web_software_only
 from domainexp.sources.shodan_db import friendly_cpe, software_from_cpes
 from domainexp.model import Bucket, SourceStatus
-from domainexp.pipeline import demo_run, _sources_from_imports
+from domainexp.pipeline import demo_run, _sources_from_imports, _surface_owned
 from domainexp.sources.azure_ips import fetch_azure_public_ips
 from domainexp.sources.mde import fetch_mde_internet_facing
 from domainexp.sources.named_locations import fetch_trusted_named_locations
@@ -220,3 +220,17 @@ def test_classify_ns_names_dns_operator():
     assert classify_ns(["ns-1.awsdns-20.org"]) == "AWS Route 53"
     assert classify_ns(["dns1.some-registrar.io"]) == "some-registrar.io"  # unknown → registrable
     assert classify_ns([]) == ""
+
+
+def test_surface_owned_skips_non_facing_defender_ips():
+    # Azure public IPs are always surfaced; a shared egress IP on non-facing
+    # devices is not, but an internet-facing Defender IP is.
+    azure_map = {"20.1.2.3": {"name": "pip01"}}
+    mde_map = {
+        "198.51.100.9": {"device": "SRV", "internet_facing": True},
+        "10.0.0.5": {"device": "LAPTOP", "internet_facing": False},
+    }
+    assert _surface_owned("20.1.2.3", azure_map, mde_map) is True
+    assert _surface_owned("198.51.100.9", azure_map, mde_map) is True
+    assert _surface_owned("10.0.0.5", azure_map, mde_map) is False
+    assert _surface_owned("203.0.113.1", azure_map, mde_map) is False  # unknown IP

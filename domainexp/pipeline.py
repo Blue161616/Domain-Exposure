@@ -164,7 +164,7 @@ def _filter_web_software(ip_records: dict) -> None:
 def _attach_shodan(ip_records: dict) -> None:
     """Best-effort: open ports / software / known CVEs from Shodan InternetDB."""
     try:
-        data = shodan_enrich(list(ip_records))
+        data = shodan_enrich(list(ip_records), budget=25.0)
     except Exception:  # pragma: no cover - defensive
         return
     for ip, rec in ip_records.items():
@@ -180,6 +180,20 @@ def _sources_from_imports(imports: dict):
     azure_map, az_res = parse_azure(imports.get("azure", ""))
     nl_ranges, nl_res = parse_entra(imports.get("entra", ""))
     return azure_map, mde_map, nl_ranges, [az_res, mde_res, nl_res]
+
+
+def _surface_owned(ip: str, azure_map: dict, mde_map: dict) -> bool:
+    """Should an owned IP that no discovered hostname resolves to get its own row?
+
+    Azure public IPs are allocated resources, so always. Defender IPs only when
+    Defender flagged the device internet-facing — the shared corporate egress IP
+    rides on every device, so an unfiltered export can carry thousands of
+    non-exposed IPs that would otherwise flood the view and the per-IP enrichers.
+    Non-facing IPs still match discovered hosts, so monitoring coverage is intact.
+    """
+    if ip in azure_map:
+        return True
+    return bool(mde_map.get(ip, {}).get("internet_facing"))
 
 
 def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = None) -> Run:
@@ -202,11 +216,20 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
             run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
         # Owned IPs (Azure public IPs, Defender devices) that no discovered
         # hostname resolves to still belong in the picture — show them too.
+        # Azure public IPs are allocated resources, so surface them all. For
+        # Defender, surface only IPs Defender flagged internet-facing: the shared
+        # corporate egress IP rides on every device, so an unfiltered export can
+        # carry thousands of non-exposed IPs that would flood the view (and the
+        # per-IP enrichers). Non-facing IPs still match discovered hosts above,
+        # so monitoring coverage is unaffected.
         for ip in sorted(set(azure_map) | set(mde_map)):
-            if ip and ip not in run.ip_records:
-                rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
-                rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
-                run.ip_records[ip] = rec
+            if not ip or ip in run.ip_records:
+                continue
+            if not _surface_owned(ip, azure_map, mde_map):
+                continue
+            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
+            rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
+            run.ip_records[ip] = rec
         _attach_geo(run.ip_records)
         _apply_geo_provider(run.ip_records)
         _attach_shodan(run.ip_records)

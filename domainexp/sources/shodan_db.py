@@ -85,9 +85,13 @@ def _one(ip: str, timeout: float) -> dict | None:
     }
 
 
-def enrich(ips, timeout: float = 8.0) -> dict[str, dict]:
+def enrich(ips, timeout: float = 8.0, budget: float | None = None) -> dict[str, dict]:
     """Return {ip: {ports, software, vulns, tags}} for the IPs Shodan knows.
-    Never raises."""
+
+    Never raises. ``budget`` caps the total wall-clock time spent on the lookups
+    that are not already cached; when it is exceeded the remaining IPs are left
+    un-enriched (their ports/software stay empty — an honest unknown, not a
+    false clean) rather than letting a large IP set stall the whole scan."""
     wanted = [ip for ip in dict.fromkeys(ips) if ip]
     out: dict[str, dict] = {}
     todo: list[str] = []
@@ -99,10 +103,19 @@ def enrich(ips, timeout: float = 8.0) -> dict[str, dict]:
                 todo.append(ip)
     if not todo:
         return out
-    with cf.ThreadPoolExecutor(max_workers=4) as ex:
-        for ip, rec in zip(todo, ex.map(lambda i: _one(i, timeout), todo)):
-            if rec is not None:
-                out[ip] = rec
-                with _LOCK:
-                    _CACHE[ip] = rec
+    with cf.ThreadPoolExecutor(max_workers=8) as ex:
+        futs = {ex.submit(_one, ip, timeout): ip for ip in todo}
+        try:
+            for fut in cf.as_completed(futs, timeout=budget):
+                rec = fut.result()
+                if rec is not None:
+                    ip = futs[fut]
+                    out[ip] = rec
+                    with _LOCK:
+                        _CACHE[ip] = rec
+        except cf.TimeoutError:
+            pass
+        finally:
+            for fut in futs:
+                fut.cancel()
     return out
