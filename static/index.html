@@ -54,6 +54,8 @@
     text-align: center; border: 1px solid var(--border); border-radius: 50%; margin-right: 8px; font-size: 12px; }
   .panel p { color: var(--muted); font-size: 12px; margin: 6px 0 10px; }
   .panel .opt { color: var(--b-tp); font-size: 11px; font-weight: 600; }
+  .panel.fill { display: flex; flex-direction: column; }
+  .panel.fill > textarea { flex: 1 1 auto; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
   textarea { width: 100%; min-height: 72px; background: #010409; border: 1px solid var(--border);
     color: var(--text); border-radius: 6px; padding: 8px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
@@ -202,15 +204,15 @@
 
   <!-- IMPORT MODE -->
   <div id="mode-import">
-    <div class="panel" style="margin-bottom:14px">
-      <h3>Your public domains</h3>
-      <p>Paste your verified domains — one per line (or the <code>Id</code> column from
-        <code>Get-MgDomain</code>). The scan box becomes a picker of these;
-        <code>*.onmicrosoft.com</code> and Microsoft-owned domains are left out.</p>
-      <textarea id="domains-txt" placeholder="blue16.nl&#10;example.com" style="min-height:56px"></textarea>
-      <div class="state" id="state-domains"></div>
-    </div>
     <div class="panels">
+      <div class="panel fill">
+        <h3>Your public domains</h3>
+        <p>Paste your verified domains — one per line (or the <code>Id</code> column from
+          <code>Get-MgDomain</code>). The scan box becomes a picker of these;
+          <code>*.onmicrosoft.com</code> and Microsoft-owned domains are left out.</p>
+        <textarea id="domains-txt" placeholder="blue16.nl&#10;example.com" style="flex:1;min-height:120px"></textarea>
+        <div class="state" id="state-domains"></div>
+      </div>
       <div class="panel">
         <h3><span class="n">1</span>Defender device export</h3>
         <p>Defender portal → <b>Hunting</b> → <b>Advanced hunting</b> → paste the query → <b>Run</b> →
@@ -238,7 +240,7 @@
         <div class="state" id="state-defender-sw"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel fill">
         <h3><span class="n">2</span>Azure public IP addresses</h3>
         <p>Azure portal → <b>Public IP addresses</b> → <b>Export to CSV</b>. Or run the script: Resource
           Graph covers every subscription in one call.</p>
@@ -254,7 +256,7 @@
         <div class="state" id="state-azure"></div>
       </div>
 
-      <div class="panel">
+      <div class="panel fill">
         <h3><span class="n">3</span>Entra trusted locations <span class="opt">— optional</span></h3>
         <p>Entra admin centre → <b>Protection</b> → <b>Conditional Access</b> → <b>Named locations</b>, or
           run the script. A trusted location is your org declaring <b>this public range is ours</b>.</p>
@@ -268,14 +270,6 @@
           <code>Policy.Read.All</code> — Global Reader or Security Reader carries it. Raw Graph JSON works too.</p>
         <textarea id="entra-csv" placeholder="…or paste the CSV, or the Graph JSON, here"></textarea>
         <div class="state" id="state-entra"></div>
-      </div>
-
-      <div class="panel" style="display:flex;flex-direction:column;justify-content:center">
-        <h3>How attribution works</h3>
-        <p>Load either file, or both — both together is what produces the coverage answer. Defender lists
-          devices it monitors; Azure lists addresses it issued; the trusted ranges are your ownership claim.
-          Each discovered IP is matched against all three.</p>
-        <p class="note">Nothing is uploaded or stored — parsing happens per run and results live in memory only.</p>
       </div>
     </div>
   </div>
