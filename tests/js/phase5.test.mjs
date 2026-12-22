@@ -22,7 +22,7 @@ const src = html.slice(start, end);
 
 const api = new Function(
   `${src}
-   return { topMatrix5, mdeMatch5, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
+   return { topMatrix5, mdeMatch5, saasMatch5, isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5 };`
 )();
 
@@ -129,12 +129,28 @@ test("matrix: groups cover every asset and no software means unknown, not clear"
     mk("third_party", "third_party", "confirmed", ["IIS 10.0"]),
   ];
   const m = api.topMatrix5(assets, [{ id: "t" }]);
-  assert.deepEqual(m.groups.map(g => g.total), [2, 2, 1, 1]);
-  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [0, 1, 1, 0]);
+  // Columns: Ours-covered, Ours-uncovered, Microsoft 365, Ownership unclear, Partner.
+  assert.deepEqual(m.groups.map(g => g.label),
+    ["Ours, in Defender", "Ours, not in Defender", "Microsoft 365", "Ownership unclear", "Partner"]);
+  assert.deepEqual(m.groups.map(g => g.total), [2, 2, 0, 1, 1]);   // no M365 asset in this fixture
+  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [0, 1, 0, 1, 0]);
   assert.deepEqual(m.groups[0].threats.t, { confirmed: 0, needs_checking: 1, patched: 1, unknown: 0 });
-  assert.equal(m.groups[3].threats.t.confirmed, 1);
+  assert.equal(m.groups[4].threats.t.confirmed, 1);               // Partner column (was index 3)
   assert.equal(m.groups[0].cves, 1);
   assert.equal(m.noInventory, 1);
   assert.equal(api.mdeMatch5(assets[3], "uncovered"), true);
   assert.equal(api.mdeMatch5(assets[0], "uncovered"), false);
+});
+
+test("matrix: a Microsoft 365 endpoint lands in its own column, not Partner", () => {
+  const mk = (over) => ({ host: "h", ips: [{ ownership: "third_party", mde_status: "not_applicable",
+    software: [], threats: { t: { verdict: "not_detected" } }, ...over }] });
+  const m365 = mk({ saas_service: "Exchange Online" });
+  const partner = mk({});                      // third party, no saas service
+  assert.equal(api.isM365(m365), true);
+  assert.equal(api.isM365(partner), false);
+  const m = api.topMatrix5([m365, partner], [{ id: "t" }]);
+  const byLabel = Object.fromEntries(m.groups.map(g => [g.label, g.total]));
+  assert.equal(byLabel["Microsoft 365"], 1);   // the Exchange Online endpoint
+  assert.equal(byLabel["Partner"], 1);         // the other third party only
 });
