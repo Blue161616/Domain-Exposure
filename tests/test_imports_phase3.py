@@ -122,3 +122,10 @@ def test_snippets_include_vulnerabilities_query():
     assert "DeviceTvmSoftwareVulnerabilities" in SNIPPETS["mde_vuln_kql"]
     assert "DeviceType" in SNIPPETS["mde_kql"]
     assert "imagePublisher" in SNIPPETS["azure_ps"]
+
+
+def test_snippets_include_a_domains_script():
+    # The domains panel offers a script route too — read-only Get-MgDomain.
+    assert "domains_ps" in SNIPPETS
+    assert "Get-MgDomain" in SNIPPETS["domains_ps"]
+    assert "Domain.Read.All" in SNIPPETS["domains_ps"]

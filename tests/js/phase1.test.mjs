@@ -33,6 +33,11 @@ const asset = (software, ports = []) => ({ ips: [{ software, mde_software: [], p
 const ecvSrc = html.slice(html.indexOf("function evalCustomVerdict"), html.indexOf("function applyCustomThreats"));
 const custApi = new Function(`var CHECK;${src}\n${ecvSrc}\n return { evalCustomVerdict };`)();
 
+// normDomain + parseDomainsText — the domains picker's input parser, shared by
+// the paste box and the new file upload. Extracted on their own.
+const domSrc = html.slice(html.indexOf("function normDomain"), html.indexOf("function setDomains"));
+const domApi = new Function(`${domSrc} return { normDomain, parseDomainsText };`)();
+
 test("aliases: IIS and Internet Information resolve to the same matcher group", () => {
   assert.deepEqual(api.productMatchers("IIS"), api.productMatchers("Internet Information"));
   assert.ok(api.productMatchers("IIS").includes("internet information services"));
@@ -91,4 +96,17 @@ test("custom CVE profile maps to the server's verdict vocabulary, honestly", () 
   assert.equal(custApi.evalCustomVerdict(rec([]), prof).verdict, "not_applicable");                 // no signal — never safe
   // No fixed version (defender_cve style): a matched product is a candidate to confirm.
   assert.equal(custApi.evalCustomVerdict(rec(["nginx 1.26.0"]), { product: "nginx", fixed: "" }).verdict, "needs_checking");
+});
+
+test("domains parser: a Get-MgDomain CSV and a plain list yield the same domains", () => {
+  // The file upload feeds the raw text straight through parseDomainsText.
+  const csv = "Id,AuthenticationType,IsVerified\r\nblue16.nl,Managed,True\r\nexample.com,Managed,True\r\n";
+  assert.deepEqual(domApi.parseDomainsText(csv).filter(d => d.includes(".")), ["blue16.nl", "example.com"]);
+  // The "Id" header and the True/Managed cells are not domain-shaped, so they drop.
+  assert.ok(!domApi.parseDomainsText(csv).includes("id"));
+  // A plain one-per-line list parses identically.
+  assert.deepEqual(domApi.parseDomainsText("blue16.nl\nexample.com"), ["blue16.nl", "example.com"]);
+  // A URL or a wildcard is normalised to its bare registrable host.
+  assert.equal(domApi.normDomain("https://www.blue16.nl/path"), "www.blue16.nl");
+  assert.equal(domApi.normDomain("*.example.com"), "example.com");
 });
