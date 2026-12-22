@@ -66,12 +66,21 @@ $rows = foreach ($loc in (Invoke-MgGraphRequest -Method GET `
 }
 $rows | Export-Csv -NoTypeInformation -Encoding UTF8 .\\entra-trusted-locations.csv"""
 
+# Verified custom domains, one per line — the picker's input. Domain.Read.All is
+# a read-only scope; *.onmicrosoft.com and Microsoft-owned domains are dropped in
+# the UI, so the raw list is fine to paste or upload.
+DOMAINS_PS = """Connect-MgGraph -Scopes Domain.Read.All -NoWelcome
+Get-MgDomain | Where-Object { $_.IsVerified } |
+  Select-Object -ExpandProperty Id |
+  Set-Content -Encoding UTF8 .\\domains.txt"""
+
 SNIPPETS = {
     "mde_kql": MDE_KQL,
     "mde_software_kql": MDE_SOFTWARE_KQL,
     "mde_vuln_kql": MDE_VULN_KQL,
     "azure_ps": AZURE_PS,
     "entra_ps": ENTRA_PS,
+    "domains_ps": DOMAINS_PS,
 }
 
 

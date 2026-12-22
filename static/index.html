@@ -401,10 +401,15 @@
     <div class="panels">
       <div class="panel fill">
         <h3>Your public domains</h3>
-        <p>Paste your verified domains — one per line (or the <code>Id</code> column from
-          <code>Get-MgDomain</code>). The scan box becomes a picker of these;
-          <code>*.onmicrosoft.com</code> and Microsoft-owned domains are left out.</p>
-        <textarea id="domains-txt" placeholder="blue16.nl&#10;example.com" style="flex:1;min-height:120px"></textarea>
+        <p>Your verified domains become the scan picker; <code>*.onmicrosoft.com</code> and
+          Microsoft-owned domains are left out.</p>
+        <div class="row">
+          <input type="file" accept=".txt,.csv,text/plain,text/csv" id="domains-file" />
+          <button class="ghost sm" onclick="copySnip('domains_ps')">⧉ Copy PowerShell</button>
+          <button class="ghost sm" onclick="toggleSnip('domains_ps')">Show PowerShell</button>
+        </div>
+        <pre class="snip hidden" id="snip-domains_ps"></pre>
+        <textarea id="domains-txt" placeholder="…or paste your domains — one per line (or the Id column from Get-MgDomain)" style="flex:1;min-height:120px"></textarea>
         <div class="state" id="state-domains"></div>
       </div>
       <div class="panel">
@@ -1747,6 +1752,20 @@ document.getElementById("scan").onclick = () => { const v = document.getElementB
 document.getElementById("demo").onclick = () => scan("demo");
 document.getElementById("url").addEventListener("change", updateScanEnabled);
 document.getElementById("domains-txt").addEventListener("input", e => setDomains(parseDomainsText(e.target.value)));
+// Upload a .txt (one domain per line) or a Get-MgDomain CSV. parseDomainsText
+// splits on newlines/commas/whitespace and keeps only domain-shaped tokens, so a
+// CSV's other columns and its "Id" header fall away; MS-owned domains are then
+// dropped in setDomains. The cleaned list is written back to the paste box.
+document.getElementById("domains-file").addEventListener("change", e => {
+  const file = e.target.files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const doms = parseDomainsText(String(r.result || ""));
+    document.getElementById("domains-txt").value = doms.join("\n");
+    setDomains(doms);
+  };
+  r.readAsText(file);
+});
 document.getElementById("export").onclick = () => { if (RUN) location.href = `/api/scan/${RUN.id}/export`; };
 wireFile("defender-file", "defender-csv", "state-defender", "Defender", "mde_internet_facing");
 wireFile("defender-sw-file", "defender-sw-csv", "state-defender-sw", "Software", "mde_software");
