@@ -209,17 +209,24 @@ def demo_run() -> Run:
     run.apexes = ["contoso.example", "contoso-labs.example"]
 
     azure_map = {
-        "20.50.1.10": {"resource_id": "/subscriptions/demo/.../www-pip", "subscription": "demo-sub", "name": "www-pip"},
-        "20.50.1.20": {"resource_id": "/subscriptions/demo/.../api-pip", "subscription": "demo-sub", "name": "api-pip"},
+        "20.50.1.10": {"name": "www-pip", "subscription": "0000-demo", "subscription_name": "Production", "owner_tag": ""},
+        "20.50.1.20": {"name": "api-pip", "subscription": "0000-demo", "subscription_name": "Production", "owner_tag": "api-team"},
+        # An Azure public IP that no discovered hostname resolves to — surfaces as
+        # its own asset, with a real owner tag instead of a subscription GUID.
+        "20.238.191.144": {"name": "srv000-ip", "subscription": "1111-demo",
+                           "subscription_name": "Visual Studio Enterprise", "owner_tag": "platform-team"},
     }
     mde_map = {
         "20.50.1.10": {"device": "WWW-EDGE01", "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022"},
+        "20.238.191.144": {"device": "SRV000", "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2016"},
     }
     trusted_nets = build_trusted_networks([("198.51.100.0/24", "HQ Amsterdam")])
 
     hosts = [
         ("www.contoso.example", "subfinder", ["20.50.1.10"]),
         ("api.contoso.example", "subfinder", ["20.50.1.20"]),
+        # One host, several IPs — collapses to a single asset row.
+        ("app.contoso.example", "subfinder", ["104.16.5.5", "104.16.5.6", "104.16.5.7"]),
         ("vpn.contoso.example", "subfinder", ["198.51.100.10"]),
         ("cdn.contoso.example", "subfinder", ["104.16.5.5"]),
         ("shadow.contoso-labs.example", "apex", ["203.0.113.99"]),
@@ -231,6 +238,12 @@ def demo_run() -> Run:
         all_ips.update(ips)
     for ip in sorted(all_ips):
         run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+    # Owned IPs with no discovered hostname still appear, as their own asset.
+    for ip in sorted(set(azure_map) | set(mde_map)):
+        if ip not in run.ip_records:
+            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+            rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
+            run.ip_records[ip] = rec
 
     demo_geo = {
         "20.50.1.10": (52.37, 4.90, "Netherlands", "Amsterdam"),
@@ -246,6 +259,8 @@ def demo_run() -> Run:
     demo_sw = {
         "20.50.1.10": {"software": ["Microsoft IIS 10.0"], "ports": [80, 443],
                        "mde_software": ["Microsoft IIS 10.0.19041", "Apache Tomcat 9.0.98"]},
+        "20.238.191.144": {"software": ["Microsoft IIS 10.0"], "ports": [80, 3389],
+                           "mde_software": ["Microsoft IIS 10.0.14393"]},
         "104.16.5.5": {"software": ["nginx"], "ports": [80, 443]},
         "203.0.113.99": {"software": ["Apache HTTP Server 2.4.49"], "ports": [80],
                          "vulns": ["CVE-2021-41773"]},

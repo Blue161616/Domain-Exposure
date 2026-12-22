@@ -53,8 +53,10 @@ def attribute_ip(
 
     az = azure_map.get(ip)
     if az:
-        rec.azure_resource_id = az.get("resource_id", "") or az.get("id", "") or "azure"
+        rec.azure_resource_id = az.get("resource_id", "") or az.get("id", "") or az.get("name", "") or "azure"
         rec.azure_subscription = az.get("subscription", "")
+        rec.azure_subscription_name = az.get("subscription_name", "")
+        rec.azure_owner_tag = az.get("owner_tag", "")
 
     mde = mde_map.get(ip)
     if mde:

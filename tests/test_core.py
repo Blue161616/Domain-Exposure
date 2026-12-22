@@ -145,10 +145,10 @@ def test_demo_run_buckets():
     run = demo_run()
     assert run.status == "done"
     counts = run.summary()["buckets"]
-    assert counts["owned_monitored"] == 1
+    assert counts["owned_monitored"] == 2  # www + the orphan Azure/Defender IP (SRV000)
     assert counts["owned_unmonitored"] == 1
     assert counts["trusted_perimeter"] == 1
-    assert counts["external_hoster"] == 1
+    assert counts["external_hoster"] == 3  # app.contoso resolves to three Cloudflare IPs
     assert counts["unattributed"] == 1
     assert counts["unresolved"] == 1
 
@@ -201,3 +201,12 @@ def test_web_software_only_keeps_servers():
     assert web_software_only(labels) == [
         "Microsoft IIS 10.0", "Apache Tomcat 9.0", "Oracle MySQL 8.0", "Openbsd OpenSSH 9.5"]
     assert web_software_only([]) == []
+
+
+def test_parse_azure_reads_owner_and_subscription_name():
+    csv = ("Name,ipAddress,owner,subscriptionName\n"
+           "srv000-ip,20.238.191.144,platform-team,Visual Studio Enterprise\n")
+    out, _ = parse_azure(csv)
+    row = out["20.238.191.144"]
+    assert row["owner_tag"] == "platform-team"
+    assert row["subscription_name"] == "Visual Studio Enterprise"

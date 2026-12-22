@@ -111,6 +111,12 @@
     background: var(--b-un); color: var(--ink); margin-left: 2px; }
   .ports { color: var(--muted); font-size: 11px; }
   .sw-cell { white-space: nowrap; }
+  .mini { font-size: 11px; color: #58a6ff; cursor: pointer; text-decoration: underline; margin-left: 4px; }
+  .own-you { font-size: 10px; background: rgba(46,160,67,.15); border: 1px solid rgba(46,160,67,.5);
+    color: #2ea043; padding: 0 5px; border-radius: 4px; margin-right: 4px; }
+  .own-tag { font-size: 10px; background: rgba(88,166,255,.15); border: 1px solid rgba(88,166,255,.5);
+    color: #58a6ff; padding: 0 5px; border-radius: 4px; margin-right: 4px; }
+  td code + code, td code + br + code { margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -508,42 +514,107 @@ async function loadLiveSources() {
     box.innerHTML = r.sources.map(sourceChip).join("") || '<span class="note">No sources returned.</span>';
   } catch (e) { box.innerHTML = '<span class="note">Could not check live sources.</span>'; }
 }
-function softwareCell(rec) {
+// ── assets: one row per host (with its IPs), plus owned IPs that resolve from
+//    no hostname. "Bucket" is split into Hosted at / Owner / Monitored. ───────
+let OWNERS = {};
+try { OWNERS = JSON.parse(localStorage.getItem("dx_owners") || "{}"); } catch (e) { OWNERS = {}; }
+
+function buildAssets() {
+  const used = new Set(), assets = [];
+  RUN.hosts.forEach(h => {
+    if (!(h.ips || []).length) return;  // unresolved handled separately
+    const ips = h.ips.map(ip => RUN.ip_records[ip]).filter(Boolean);
+    ips.forEach(r => used.add(r.ip));
+    assets.push({ host: h.hostname, via: h.discovered_via, ips });
+  });
+  Object.values(RUN.ip_records).forEach(r => {
+    if (!used.has(r.ip)) assets.push({ host: "", via: "", ips: [r] });  // owned, no hostname
+  });
+  return assets;
+}
+function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
+function assetBuckets(a) { return new Set(a.ips.map(r => r.bucket)); }
+
+function hostedAt(rec) {
+  if (rec.azure_resource_id || /azure|microsoft/i.test(rec.asn_provider || "")) return "Microsoft Azure";
+  if (rec.asn_provider) return rec.asn_provider;
+  if (rec.geo_org) return rec.geo_org;
+  return "unknown";
+}
+function registrableOwner(host) {
+  const apexes = (RUN.apexes && RUN.apexes.length) ? RUN.apexes : [RUN.apex];
+  for (const a of apexes) { if (a && (host === a || host.endsWith("." + a))) return a; }
+  return host.split(".").slice(-2).join(".");
+}
+function autoOwner(a) {
+  if (a.host) return { text: registrableOwner(a.host), kind: "yours" };
+  const r = a.ips[0] || {};
+  if (r.azure_owner_tag) return { text: r.azure_owner_tag, kind: "tag" };
+  if (r.azure_subscription_name) return { text: r.azure_subscription_name, kind: "sub" };
+  if (r.named_location) return { text: "trusted: " + r.named_location, kind: "yours" };
+  if (r.mde_device) return { text: "Defender device", kind: "yours" };
+  if (r.azure_resource_id) return { text: "Azure (subscription unnamed)", kind: "sub" };
+  return null;
+}
+function ownerCell(a) {
+  const key = assetKey(a);
+  if (OWNERS[key]) return `${OWNERS[key]} <span class="note">(manual)</span><a class="mini" onclick="setOwner('${key}')">edit</a>`;
+  const auto = autoOwner(a);
+  if (auto) {
+    const badge = auto.kind === "yours" ? '<span class="own-you">yours</span>'
+      : auto.kind === "tag" ? '<span class="own-tag">tag</span>' : '';
+    return `${badge}${auto.text}`;
+  }
+  return `<span class="muted">unknown</span><a class="mini" onclick="setOwner('${key}')">set owner</a>`;
+}
+function setOwner(key) {
+  const v = window.prompt("Owner for " + key, OWNERS[key] || "");
+  if (v === null) return;
+  if (v.trim()) OWNERS[key] = v.trim(); else delete OWNERS[key];
+  localStorage.setItem("dx_owners", JSON.stringify(OWNERS));
+  render();
+}
+function monitoredCell(a) {
+  const devs = [...new Set(a.ips.filter(r => r.mde_device)
+    .map(r => `✓ ${r.mde_device}${r.mde_os ? ` · <span class="note">${r.mde_os}</span>` : ""}`))];
+  return devs.length ? devs.join("<br>") : '<span class="muted">no</span>';
+}
+function assetSoftwareCell(a) {
+  const mde = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
+  const ext = [...new Set(a.ips.flatMap(r => r.software || []))];
+  const vulns = [...new Set(a.ips.flatMap(r => r.vulns || []))];
+  const ports = [...new Set(a.ips.flatMap(r => r.ports || []))].sort((x, y) => x - y);
   const chips = [];
-  (rec.mde_software || []).forEach(s => chips.push(`<span class="sw mde" title="Defender inventory">${s}</span>`));
-  (rec.software || []).forEach(s => chips.push(`<span class="sw ext" title="Shodan — external view">${s}</span>`));
+  mde.forEach(s => chips.push(`<span class="sw mde" title="Defender inventory">${s}</span>`));
+  ext.forEach(s => chips.push(`<span class="sw ext" title="Shodan — external view">${s}</span>`));
   let html = chips.length ? chips.join("") : '<span class="muted">—</span>';
-  if ((rec.vulns || []).length) html += `<span class="vuln" title="${(rec.vulns || []).join(", ")}">${rec.vulns.length} CVE</span>`;
-  if ((rec.ports || []).length) html += ` <span class="ports">· ports ${rec.ports.join(", ")}</span>`;
+  if (vulns.length) html += `<span class="vuln" title="${vulns.join(", ")}">${vulns.length} CVE</span>`;
+  if (ports.length) html += ` <span class="ports">· ports ${ports.join(", ")}</span>`;
   return html;
 }
 
 function renderTable() {
   const rows = [];
-  Object.values(RUN.ip_records).forEach(rec => {
-    if (FILTER && rec.bucket !== FILTER) return;
-    const hosts = hostsFor(rec.ip).join("<br>") || '<span class="muted">—</span>';
-    let owner = rec.azure_resource_id ? `Azure${rec.azure_subscription?` · ${rec.azure_subscription}`:""}`
-      : rec.named_location ? `Named location: ${rec.named_location}`
-      : rec.asn_provider ? rec.asn_provider : '<span class="muted">unknown</span>';
-    const mon = rec.mde_device
-      ? `✓ ${rec.mde_device}${rec.mde_os ? ` · <span class="note">${rec.mde_os}</span>` : ""}`
-      : '<span class="muted">—</span>';
-    rows.push(`<tr><td>${hosts}</td><td><code>${rec.ip}</code></td>
-      <td><span class="pill ${rec.bucket}">${rec.bucket_label}</span></td>
-      <td>${owner}</td><td>${mon}</td><td class="sw-cell">${softwareCell(rec)}</td><td class="note">${(rec.notes||[]).join(" · ")}</td></tr>`);
+  buildAssets().forEach(a => {
+    if (FILTER && !assetBuckets(a).has(FILTER)) return;
+    const host = a.host ? a.host : '<span class="muted">— (no hostname)</span>';
+    const ipcell = a.ips.map(r => `<code>${r.ip}</code>`).join("<br>") || '<span class="muted">—</span>';
+    const hosted = [...new Set(a.ips.map(hostedAt))].join(" · ") || '<span class="muted">unknown</span>';
+    const notes = [...new Set(a.ips.flatMap(r => r.notes || []))].join(" · ");
+    rows.push(`<tr><td>${host}</td><td>${ipcell}</td>
+      <td>${hosted}</td><td>${ownerCell(a)}</td><td>${monitoredCell(a)}</td>
+      <td class="sw-cell">${assetSoftwareCell(a)}</td><td class="note">${notes}</td></tr>`);
   });
   if (!FILTER || FILTER === "unresolved") {
-    RUN.hosts.filter(h => !(h.ips||[]).length).forEach(h => {
+    RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
       rows.push(`<tr><td>${h.hostname}</td><td class="muted">—</td>
-        <td><span class="pill unresolved">Unresolved</span></td>
-        <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>
+        <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>
         <td class="note">no A/AAAA record (${h.discovered_via})</td></tr>`);
     });
   }
   const body = rows.length ? rows.join("") : `<tr><td colspan="7" class="empty">No assets in this bucket.</td></tr>`;
   document.getElementById("result").innerHTML = `<table><thead><tr>
-    <th>Hostname</th><th>IP</th><th>Bucket</th><th>Owner / provider</th><th>MDE device</th>
+    <th>Asset</th><th>IP(s)</th><th>Hosted at</th><th>Owner</th><th>Monitored</th>
     <th title="Device inventory (Defender) + external view (Shodan)">Software</th><th>Note</th>
     </tr></thead><tbody>${body}</tbody></table>`;
 }
