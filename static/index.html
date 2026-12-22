@@ -992,7 +992,14 @@ function ownershipCell(a) {
   let detail = "";
   if (own === "ours") {
     const tags = [...new Set(a.ips.map(r => r.azure_owner_tag || r.azure_subscription_name).filter(Boolean))];
-    detail = tags.length ? `<div class="bk">${tags.join(", ")}</div>` : "";
+    if (tags.length) {
+      detail = `<div class="bk">${esc(tags.join(", "))}</div>`;
+    } else {
+      // On-prem / network "ours" (in a trusted named location, not Azure): the
+      // location is the actionable context — which site to go identify it at.
+      const locs = [...new Set(a.ips.filter(r => r.named_location && !r.azure_resource_id).map(r => r.named_location))];
+      detail = locs.length ? `<div class="bk" title="In a trusted named location (Entra) — identify the device there">Trusted location · ${esc(locs.join(", "))}</div>` : "";
+    }
   } else {
     const hosters = [...new Set(a.ips.map(hostedAt).filter(x => x && x !== "unknown"))];
     detail = hosters.length ? `<div class="bk">${hosters.join(" · ")}</div>` : "";
