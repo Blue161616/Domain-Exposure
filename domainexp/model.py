@@ -56,7 +56,9 @@ class IpRecord:
     version: int = 4  # 4 or 6
     # attribution flags
     azure_resource_id: str = ""
-    azure_subscription: str = ""
+    azure_subscription: str = ""  # subscription GUID
+    azure_subscription_name: str = ""  # friendly subscription name (not the GUID)
+    azure_owner_tag: str = ""  # Azure resource 'owner' tag, if set
     mde_device: str = ""  # device DNS name if an MDE internet-facing device sits here
     mde_onboarding: str = ""
     mde_os: str = ""  # OS from Defender (passive — only for monitored devices)
@@ -100,6 +102,7 @@ class HostRecord:
     hostname: str
     discovered_via: str = "seed"  # subfinder | crtsh | apex-pivot | seed | input
     ips: list[str] = field(default_factory=list)
+    dns_provider: str = ""  # DNS operator from the authoritative nameservers
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -15,13 +15,18 @@ _ENDPOINT = (
     "https://management.azure.com/providers/Microsoft.ResourceGraph/resources"
     "?api-version=2021-03-01"
 )
-# Public IP resources plus the frontend IPs of Front Door and Application Gateway.
+# Public IP resources, joined to their subscription name and tagged owner so the
+# dashboard can show a real owner instead of a subscription GUID.
 _QUERY = (
     "Resources "
     "| where type =~ 'microsoft.network/publicipaddresses' "
     "| where isnotempty(properties.ipAddress) "
+    "| extend owner = tostring(tags['owner']) "
+    "| join kind=leftouter (ResourceContainers "
+    "| where type =~ 'microsoft.resources/subscriptions' "
+    "| project subscriptionId, subName = name) on subscriptionId "
     "| project id, ip = tostring(properties.ipAddress), "
-    "sub = subscriptionId, name"
+    "sub = subscriptionId, subName, owner, name"
 )
 
 
@@ -66,6 +71,8 @@ def fetch_azure_public_ips(token, subscriptions=None, timeout=60):
                     out[ip] = {
                         "resource_id": row.get("id", ""),
                         "subscription": row.get("sub", ""),
+                        "subscription_name": row.get("subName", "") or "",
+                        "owner_tag": row.get("owner", "") or "",
                         "name": row.get("name", ""),
                     }
             skip = data.get("$skipToken")
