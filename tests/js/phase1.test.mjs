@@ -28,6 +28,11 @@ const api = new Function(
 
 const asset = (software, ports = []) => ({ ips: [{ software, mde_software: [], ports }] });
 
+// evalCustomVerdict (saved-CVE profiles) lives outside the Phase 1 slice but
+// reuses its helpers — evaluate both together so the test tracks shipped code.
+const ecvSrc = html.slice(html.indexOf("function evalCustomVerdict"), html.indexOf("function applyCustomThreats"));
+const custApi = new Function(`var CHECK;${src}\n${ecvSrc}\n return { evalCustomVerdict };`)();
+
 test("aliases: IIS and Internet Information resolve to the same matcher group", () => {
   assert.deepEqual(api.productMatchers("IIS"), api.productMatchers("Internet Information"));
   assert.ok(api.productMatchers("IIS").includes("internet information services"));
@@ -74,4 +79,16 @@ test("five-state verdict is honest about what we cannot see", () => {
   assert.equal(api.checkAsset(asset(["nginx 1.24.0"])).state, "absent");
   // no software signal at all → not applicable (not evaluated), never safe
   assert.equal(api.checkAsset(asset([], [443])).state, "nodata");
+});
+
+test("custom CVE profile maps to the server's verdict vocabulary, honestly", () => {
+  const rec = (software) => ({ software, mde_software: [] });
+  const prof = { product: "nginx", fixed: "1.27.4" };
+  assert.equal(custApi.evalCustomVerdict(rec(["nginx 1.26.0"]), prof).verdict, "confirmed");       // below fix
+  assert.equal(custApi.evalCustomVerdict(rec(["nginx 1.27.4"]), prof).verdict, "patched");          // at fix
+  assert.equal(custApi.evalCustomVerdict(rec(["nginx"]), prof).verdict, "needs_checking");          // seen, no version
+  assert.equal(custApi.evalCustomVerdict(rec(["Apache httpd 2.4.57"]), prof).verdict, "not_detected"); // other sw only
+  assert.equal(custApi.evalCustomVerdict(rec([]), prof).verdict, "not_applicable");                 // no signal — never safe
+  // No fixed version (defender_cve style): a matched product is a candidate to confirm.
+  assert.equal(custApi.evalCustomVerdict(rec(["nginx 1.26.0"]), { product: "nginx", fixed: "" }).verdict, "needs_checking");
 });
