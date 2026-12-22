@@ -544,7 +544,7 @@ function providerIcon(name) {
 }
 let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "live", SNIPS = {}, DOMAINS = [], TAB = "actnow", THREATS = [];
 // Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
-let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false }, THREATFILTER = null;
+let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" }, THREATFILTER = null;
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
 function normDomain(s) {
@@ -768,24 +768,26 @@ function renderThreatTiles(assets) {
     return;
   }
   const m = topMatrix5(assets, THREATS);
-  const same = (g, id) => INVF.own === g.own && INVF.mde === g.mde && (THREATFILTER ? THREATFILTER.id : INVF.threat) === id;
+  // 3-state saas token so the Microsoft 365 and Partner columns (both third_party) stay distinct.
+  const sv = g => g.saas === true ? "yes" : g.saas === false ? "no" : "";
+  const same = (g, id) => INVF.own === g.own && INVF.mde === g.mde && (INVF.saas || "") === sv(g) && (THREATFILTER ? THREATFILTER.id : INVF.threat) === id;
   const on = (g, id) => same(g, id) ? ' class="on"' : "";
   const seg = (g, id, verdict, cls, lbl) => {
     const n = g.threats[id][verdict];
-    return n ? `<button class="num ${cls}" onclick="pickCell('${g.own}','${g.mde}','${id}','${verdict}')">${n} ${lbl}</button>` : "";
+    return n ? `<button class="num ${cls}" onclick="pickCell('${g.own}','${g.mde}','${id}','${verdict}',false,false,'${sv(g)}')">${n} ${lbl}</button>` : "";
   };
-  const head = m.groups.map(g => `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}')">
+  const head = m.groups.map(g => `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}','','',false,false,'${sv(g)}')">
     <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`).join("");
-  const swOn = g => INVF.sw && !THREATFILTER && !INVF.threat && !INVF.cve && INVF.own === g.own && INVF.mde === g.mde;
+  const swOn = g => INVF.sw && !THREATFILTER && !INVF.threat && !INVF.cve && INVF.own === g.own && INVF.mde === g.mde && (INVF.saas || "") === sv(g);
   const seen = m.groups.map(g => `<td${swOn(g) ? ' class="on"' : ""}>${g.seen
-    ? `<button class="num neu" onclick="pickCell('${g.own}','${g.mde}','','',false,true)">${g.seen} of ${g.total}</button>`
+    ? `<button class="num neu" onclick="pickCell('${g.own}','${g.mde}','','',false,true,'${sv(g)}')">${g.seen} of ${g.total}</button>`
     : `<span class="num nil">${g.seen} of ${g.total}</span>`}</td>`).join("");
-  const cveOn = g => INVF.cve && !THREATFILTER && !INVF.threat && INVF.own === g.own && INVF.mde === g.mde;
+  const cveOn = g => INVF.cve && !THREATFILTER && !INVF.threat && INVF.own === g.own && INVF.mde === g.mde && (INVF.saas || "") === sv(g);
   const cves = m.groups.map(g => {
     const cls = [cveOn(g) ? "on" : "", g.cves ? "sev-cve" : ""].filter(Boolean).join(" ");
     const stl = g.cves ? ` style="--heat:${Math.min(g.cves, 3)}"` : "";
     return `<td${cls ? ` class="${cls}"` : ""}${stl}>${g.cves
-      ? `<button class="num" onclick="pickCell('${g.own}','${g.mde}','','',true)">${g.cves} asset${g.cves === 1 ? "" : "s"}</button>`
+      ? `<button class="num" onclick="pickCell('${g.own}','${g.mde}','','',true,false,'${sv(g)}')">${g.cves} asset${g.cves === 1 ? "" : "s"}</button>`
       : `<span class="num nil">None seen</span>`}</td>`;
   }).join("");
   // Row rail = worst current verdict across the columns (honest: patched stays green even if exploited).
@@ -813,7 +815,7 @@ function renderThreatTiles(assets) {
   const toggle = failed ? "" : `<button aria-expanded="${open}" onclick="toggleSources()">${open ? "Hide" : "Show"} data sources (${RUN.sources.length})</button>`;
   el.innerHTML = `<div class="xt"><i class="hc tl"></i><i class="hc tr"></i><i class="hc bl"></i><i class="hc br"></i>
     <div class="xt-hud"><span class="xt-eyebrow"><i class="dot"></i>Exposure matrix · Live</span></div>
-    <table><colgroup><col class="lead"><col><col><col><col></colgroup>
+    <table><colgroup><col class="lead"><col><col><col><col><col></colgroup>
     <thead><tr><th scope="col"><button onclick="pickCell('','')"><span class="big">${assets.length}</span><span class="lab">Internet-facing assets</span>
       <span class="sub">${assets.filter(hasWebPort).length} with a web port seen</span></button></th>${head}</tr></thead>
     <tbody><tr><th scope="row"><span class="lab">Software identified</span><span class="sub">the rest are unknown, not safe</span></th>${seen}</tr>
@@ -826,11 +828,11 @@ function toggleSources() { SHOW_SOURCES = !SHOW_SOURCES; render(); }
 let SHOW_MATRIX = localStorage.getItem("dx_matrix") !== "0";
 function toggleMatrix() { SHOW_MATRIX = !SHOW_MATRIX; localStorage.setItem("dx_matrix", SHOW_MATRIX ? "1" : "0"); render(); }
 // Drill into one matrix cell. Other filters are reset so the row count matches the number clicked.
-function pickCell(own, mde, id, verdict, cve, sw) {
+function pickCell(own, mde, id, verdict, cve, sw, saas) {
   FILTER = null; SEARCH = "";
   const sb = document.getElementById("search"); if (sb) sb.value = "";
   const ca = document.getElementById("cve-affected"); if (ca) ca.checked = false;
-  INVF = { own, type: "", mde, threat: "", cve: !!cve, sw: !!sw };
+  INVF = { own, type: "", mde, threat: "", cve: !!cve, sw: !!sw, saas: saas || "" };
   THREATFILTER = id ? { id, verdict } : null;
   TAB = "inventory";
   render();
@@ -1224,17 +1226,22 @@ function actionCsv5(items) {
 const MATRIX5 = [
   { own: "ours", mde: "covered", label: "Ours, in Defender", sub: "patch it ourselves" },
   { own: "ours", mde: "uncovered", label: "Ours, not in Defender", sub: "identify, then onboard" },
+  { own: "third_party", saas: true, mde: "", label: "Microsoft 365", sub: "Microsoft-run SaaS" },
   { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
-  { own: "third_party", mde: "", label: "Partner", sub: "ask the partner" },
+  { own: "third_party", saas: false, mde: "", label: "Partner", sub: "ask the partner" },
 ];
+// A Microsoft 365 service endpoint (Exchange Online, …) — set by the classifier.
+function isM365(a) { return a.ips.some(r => r.saas_service); }
 function mdeMatch5(a, want) {
   const st = pick5(a.ips.map(r => r.mde_status || ""), MDE5);
   return !want || (want === "uncovered" ? st !== "covered" : st === want);
 }
+// Split third-party into Microsoft 365 (its own column) and everything else.
+function saasMatch5(a, want) { return want === undefined || isM365(a) === want; }
 function topMatrix5(assets, profiles) {
   const any = (a, ...keys) => a.ips.some(r => keys.some(k => (r[k] || []).length));
   const groups = MATRIX5.map(c => {
-    const list = assets.filter(a => pick5(a.ips.map(r => r.ownership || ""), OWN5) === c.own && mdeMatch5(a, c.mde));
+    const list = assets.filter(a => pick5(a.ips.map(r => r.ownership || ""), OWN5) === c.own && mdeMatch5(a, c.mde) && saasMatch5(a, c.saas));
     const threats = {};
     profiles.forEach(p => {
       const n = threats[p.id] = { confirmed: 0, needs_checking: 0, patched: 0, unknown: 0 };
@@ -1384,11 +1391,12 @@ function updateFilterStatus(shown, noun = "asset") {
   const el = document.getElementById("filterstatus");
   if (!el) return;
   const word = `${shown} ${noun}${shown === 1 ? "" : "s"}`;
-  const active = FILTER || SEARCH || THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw;
+  const active = FILTER || SEARCH || THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw || INVF.saas;
   if (active) {
     const bits = [];
     if (THREATFILTER) { const p = threatById(THREATFILTER.id) || {}; bits.push(`${p.name || THREATFILTER.id} = ${THREAT_LABEL[THREATFILTER.verdict] || THREATFILTER.verdict}`); }
-    if (INVF.own) bits.push(`ownership ${INVF.own}`);
+    if (INVF.saas === "yes") bits.push(`Microsoft 365`);
+    else if (INVF.own) bits.push(`ownership ${INVF.own}${INVF.saas === "no" ? " (excl. M365)" : ""}`);
     if (INVF.type) bits.push(`type ${INVF.type}`);
     if (INVF.mde) bits.push(`MDE ${INVF.mde}`);
     if (INVF.cve) bits.push(`with a known CVE`);
@@ -1401,13 +1409,15 @@ function updateFilterStatus(shown, noun = "asset") {
   }
 }
 function clearFilters() {
-  FILTER = null; SEARCH = ""; THREATFILTER = null; INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false };
+  FILTER = null; SEARCH = ""; THREATFILTER = null; INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" };
   const sb = document.getElementById("search"); if (sb) sb.value = "";
   render();
 }
 // ── Inventory filters (ownership / type / MDE / threat) ─────────────────────
 function passInvFilters(a) {
   if (INVF.own && pick5(a.ips.map(r => r.ownership || ""), OWN5) !== INVF.own) return false;
+  if (INVF.saas === "yes" && !isM365(a)) return false;
+  if (INVF.saas === "no" && isM365(a)) return false;
   if (INVF.type && pick5(a.ips.map(r => r.asset_type || ""), TYPE5) !== INVF.type) return false;
   if (!mdeMatch5(a, INVF.mde)) return false;
   if (INVF.cve && !a.ips.some(r => (r.vulns || []).length || (r.mde_vulns || []).length)) return false;
@@ -1415,15 +1425,23 @@ function passInvFilters(a) {
   if (INVF.threat) { const st = checkAssetProfile(a, INVF.threat).state; if (st !== "confirmed" && st !== "needs_checking") return false; }
   return true;
 }
-function setInvFilter(kind, value) { INVF[kind] = value; render(); }
+function setInvFilter(kind, value) {
+  if (kind === "own") {
+    // "m365" is a synthetic option: Microsoft 365 is third_party with a saas service.
+    if (value === "m365") { INVF.own = "third_party"; INVF.saas = "yes"; }
+    else { INVF.own = value; INVF.saas = ""; }
+  } else INVF[kind] = value;
+  render();
+}
 function invFilterBar() {
   const opt = (v, cur, label) => `<option value="${v}"${v === cur ? " selected" : ""}>${label}</option>`;
-  const ownSel = `<select onchange="setInvFilter('own',this.value)">${opt("", INVF.own, "Ownership: all")}${opt("ours", INVF.own, "Ours")}${opt("unclear", INVF.own, "Unclear")}${opt("third_party", INVF.own, "Third party")}</select>`;
+  const ownCur = INVF.saas === "yes" ? "m365" : INVF.own;
+  const ownSel = `<select onchange="setInvFilter('own',this.value)">${opt("", ownCur, "Ownership: all")}${opt("ours", ownCur, "Ours")}${opt("m365", ownCur, "Microsoft 365")}${opt("unclear", ownCur, "Unclear")}${opt("third_party", ownCur, "Third party")}</select>`;
   const typeSel = `<select onchange="setInvFilter('type',this.value)">${opt("", INVF.type, "Type: all")}${opt("windows_host", INVF.type, "Windows host")}${opt("linux_host", INVF.type, "Linux host")}${opt("waf_lb", INVF.type, "WAF / LB")}${opt("network_device", INVF.type, "Network device")}${opt("paas", INVF.type, "PaaS")}${opt("unknown", INVF.type, "Unknown")}</select>`;
   const mdeSel = `<select onchange="setInvFilter('mde',this.value)">${opt("", INVF.mde, "MDE: all")}${opt("covered", INVF.mde, "Covered")}${opt("uncovered", INVF.mde, "Not covered")}${opt("mde_missing", INVF.mde, "MDE missing")}${opt("identify_first", INVF.mde, "Identify first")}${opt("not_applicable", INVF.mde, "Not applicable")}${opt("third_party", INVF.mde, "Third party")}</select>`;
   const thrOpts = THREATS.map(p => opt(p.id, INVF.threat, `Affected: ${p.name}`)).join("");
   const thrSel = `<select onchange="setInvFilter('threat',this.value)">${opt("", INVF.threat, "Threat: all")}${thrOpts}</select>`;
-  const clr = (THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw)
+  const clr = (THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw || INVF.saas)
     ? ` <a class="lnk" onclick="clearFilters()">clear filters</a>` : "";
   return `<div class="invfilters">${ownSel}${typeSel}${mdeSel}${thrSel}${clr}</div>`;
 }
