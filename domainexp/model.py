@@ -43,6 +43,10 @@ class SourceResult:
     reason: str = ""
     count: int = 0
     fetched_at: float = field(default_factory=time.time)
+    # Fields the richer export carries that this upload did not (older export, or
+    # the portal "Export to CSV" that omits them). Named so the UI can say which
+    # signal is unavailable rather than silently treating absent as empty/safe.
+    missing_fields: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -59,10 +63,20 @@ class IpRecord:
     azure_subscription: str = ""  # subscription GUID
     azure_subscription_name: str = ""  # friendly subscription name (not the GUID)
     azure_owner_tag: str = ""  # Azure resource 'owner' tag, if set
+    azure_resource_group: str = ""  # resource group of the public-IP resource
+    azure_attached_to: str = ""  # resource the public IP is attached to (NIC/LB/AppGW/…)
+    azure_vm_name: str = ""  # VM behind the public IP, when it attaches to one
+    azure_os_type: str = ""  # VM OS type from the image (Windows / Linux)
+    azure_image_publisher: str = ""  # VM image publisher (e.g. MicrosoftWindowsServer)
+    azure_backend_hosts: list[str] = field(default_factory=list)  # LB/AppGW backend targets
     mde_device: str = ""  # device DNS name if an MDE internet-facing device sits here
+    mde_device_id: str = ""  # Defender DeviceId (stable identifier)
+    mde_device_type: str = ""  # server / workstation / network device / …
     mde_onboarding: str = ""
     mde_os: str = ""  # OS from Defender (passive — only for monitored devices)
+    mde_internet_facing: bool = False  # Defender flagged this device internet-facing on this IP
     mde_software: list[str] = field(default_factory=list)  # Defender TVM inventory
+    mde_vulns: list[dict] = field(default_factory=list)  # Defender TVM known CVEs on the device
     named_location: str = ""  # trusted named-location display name
     asn_provider: str = ""  # known hoster/CDN name, if classified
     is_cdn: bool = False
@@ -79,6 +93,18 @@ class IpRecord:
     vulns: list[str] = field(default_factory=list)
     bucket: Bucket = Bucket.UNATTRIBUTED
     notes: list[str] = field(default_factory=list)
+    # Phase 2 — three separate, evidence-based fields (set by exposure.apply_exposure)
+    ownership: str = "third_party"       # ours | unclear | third_party
+    ownership_label: str = "Third party"
+    asset_type: str = "unknown"          # windows_host | linux_host | waf_lb | network_device | paas | unknown
+    asset_type_label: str = "Unknown"
+    asset_type_confidence: str = "low"   # high | medium | low
+    asset_type_evidence: str = ""
+    mde_status: str = "identify_first"   # covered | mde_missing | not_applicable | identify_first | third_party
+    mde_status_label: str = "Identify first"
+    mde_reason: str = ""
+    backends: list[dict] = field(default_factory=list)  # WAF/LB backends judged separately
+    threats: dict = field(default_factory=dict)  # Phase 4 — profile id → verdict result
 
     @property
     def owned(self) -> bool:
@@ -103,6 +129,8 @@ class HostRecord:
     discovered_via: str = "seed"  # subfinder | crtsh | apex-pivot | seed | input
     ips: list[str] = field(default_factory=list)
     dns_provider: str = ""  # DNS operator from the authoritative nameservers
+    cname: str = ""  # CNAME target, when the name is an alias
+    dangling: bool = False  # alias whose target does not resolve (takeover risk)
 
     def to_dict(self) -> dict:
         return asdict(self)

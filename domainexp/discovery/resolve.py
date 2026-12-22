@@ -27,6 +27,24 @@ def resolve_host(host: str, timeout: float = 5.0) -> list[str]:
     return sorted(ips)
 
 
+def cname_target(host: str, timeout: float = 5.0) -> str:
+    """Return the host's CNAME target, or '' if it is not an alias / lookup
+    failed. Used only for names with no A/AAAA answer, to spot dangling aliases
+    (a CNAME to a target that no longer resolves — a takeover risk)."""
+    if not _HAVE_DNS or not host:
+        return ""
+    resolver = dns.resolver.Resolver()
+    resolver.lifetime = timeout
+    resolver.timeout = timeout
+    try:
+        answer = resolver.resolve(host, "CNAME")
+        for rdata in answer:
+            return rdata.to_text().strip().rstrip(".")
+    except Exception:
+        return ""
+    return ""
+
+
 # Authoritative-nameserver substring → DNS operator. Tells the operator who runs
 # the zone (who to ask for a DNS change), separate from who hosts the server.
 _NS_MARKERS: list[tuple[str, str]] = [

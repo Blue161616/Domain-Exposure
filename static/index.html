@@ -4,29 +4,42 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Domain Exposure</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
   :root {
-    --bg: #0a0e16; --panel: #121826; --panel2: #0e1420; --border: #222c3c; --text: #e6edf3;
-    --muted: #8b95a5; --accent: #3b82f6; --ink: #0a0e16;
-    --b-om: #22c55e; --b-ou: #eab308; --b-tp: #3b82f6;
+    /* Stealth4 theme */
+    --bg: #050D22; --panel: #0C1E45; --panel2: #0A1C42; --border: #1C3766; --text: #EAF2FF;
+    --muted: #93ACD3; --accent: #3FA9FF; --accent-2: #8FE3FF; --ink: #050D22;
+    --b-om: #22c55e; --b-ou: #eab308; --b-tp: #3FA9FF;
     --b-ex: #64748b; --b-un: #ef4444; --b-nr: #8b5cf6;
   }
   * { box-sizing: border-box; }
   body { margin: 0; color: var(--text); min-height: 100vh;
     background:
-      radial-gradient(1100px 460px at 50% -160px, rgba(59,130,246,.18), rgba(10,14,22,0) 70%),
-      linear-gradient(180deg, #0b1020 0%, var(--bg) 100%);
+      radial-gradient(1200px 560px at 50% -140px, rgba(63,169,255,.18), rgba(5,13,34,0) 65%),
+      linear-gradient(180deg, #0A1C42 0%, var(--bg) 55%);
     background-attachment: fixed;
-    font: 14px/1.5 -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; }
+    font: 14px/1.5 "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(rgba(63,127,208,.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(63,127,208,.05) 1px, transparent 1px);
+    background-size: 40px 40px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 0%, #000 35%, transparent 80%);
+    mask-image: radial-gradient(ellipse at 50% 0%, #000 35%, transparent 80%); }
+  header, main { position: relative; z-index: 1; }
   a { color: var(--accent); }
   header { display: flex; align-items: center; gap: 16px; padding: 18px 28px;
     border-bottom: 1px solid var(--border);
     background: linear-gradient(180deg, rgba(20,28,46,.6), rgba(13,18,30,.2)); }
-  header .brand { display: flex; align-items: center; gap: 13px; }
-  header .logo { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center;
-    justify-content: center; color: #fff; flex: 0 0 auto;
-    background: linear-gradient(145deg, #3b82f6, #6366f1); box-shadow: 0 4px 14px rgba(59,130,246,.35); }
-  header .logo svg { width: 24px; height: 24px; }
+  header .brand { display: flex; align-items: center; gap: 14px; }
+  header .logo { width: 46px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+  header .logo svg { width: 46px; height: auto; }
+  header .brandmark { font: 600 11px/1 "IBM Plex Sans", system-ui, sans-serif; letter-spacing: .14em;
+    color: var(--muted); margin-bottom: 3px; }
+  header .brandmark b { font-weight: 600; color: var(--accent); }
   header h1 { font-size: 20px; margin: 0; letter-spacing: .2px; font-weight: 700; }
   header .sub { color: var(--muted); font-size: 12px; }
   header .spacer { flex: 1; }
@@ -38,7 +51,7 @@
     color: var(--text); padding: 10px 14px; border-radius: 9px; font-size: 14px; cursor: pointer; }
   button { background: var(--accent); color: #fff; border: 0; padding: 9px 15px;
     border-radius: 9px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; }
-  #scan { background: linear-gradient(145deg, #3b82f6, #2563eb); box-shadow: 0 3px 10px rgba(59,130,246,.3); }
+  #scan { background: linear-gradient(135deg, #4FB8FF, #1557E0); box-shadow: 0 3px 10px rgba(63,169,255,.35); }
   button.ghost { background: rgba(255,255,255,.03); color: var(--text); border: 1px solid var(--border); }
   button.ghost:hover { border-color: #3a4458; }
   button.sm { padding: 5px 10px; font-size: 12px; font-weight: 500; }
@@ -69,7 +82,7 @@
   .live-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
     padding: 16px; margin-bottom: 18px; }
   .live-card ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
-  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin-bottom: 18px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(258px, 1fr)); gap: 12px; margin-bottom: 18px; }
   .tile { --tc: var(--b-ex); position: relative; display: flex; align-items: center; gap: 13px;
     background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
     border-radius: 14px; padding: 15px 16px; cursor: pointer; overflow: hidden;
@@ -89,11 +102,71 @@
   .tile[data-b="external_hoster"] { --tc: var(--b-ex); }
   .tile[data-b="unattributed"] { --tc: var(--b-un); }
   .tile[data-b="unresolved"] { --tc: var(--b-nr); }
+  /* Phase 5 — exposure matrix, filters, Act-now worklist */
+  #tiles.tiles { display: block; }
+  .xt { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
+  .xt table { width: 100%; min-width: 860px; border-collapse: collapse; table-layout: fixed; }
+  .xt th, .xt td { padding: 12px 16px; text-align: left; vertical-align: top; font-weight: 400;
+    border-bottom: 1px solid var(--border); text-transform: none; letter-spacing: normal; }
+  .xt th + th, .xt td + td, .xt th + td { border-left: 1px solid var(--border); }
+  .xt col.lead { width: 27%; }
+  .xt .big { display: block; font-size: 30px; line-height: 1.1; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+  .xt .lab { display: block; font-size: 13px; font-weight: 600; color: var(--text); }
+  .xt .big + .lab { margin-top: 4px; }
+  .xt .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .xt button { all: unset; cursor: pointer; display: block; border-radius: 6px; }
+  .xt button:hover .lab, .xt button.num:hover { text-decoration: underline; }
+  .xt button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .xt .num, .xt button.num { font-size: 15px; font-weight: 650; color: #fbbf24; }
+  .xt .num.s-conf { color: #f87171; } .xt .num.s-pat { color: #4ade80; }
+  .xt .num.neu { color: var(--text); } .xt .num.nil { color: var(--muted); font-weight: 400; }
+  .xt .exp { font-size: 11px; font-weight: 600; color: #fca5a5; margin-left: 6px; }
+  .xt td.on, .xt th.on { background: rgba(63,169,255,.16); }
+  .xt .foot { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 10px 16px; font-size: 12.5px; color: var(--muted); }
+  .xt .foot .warn { color: #fbbf24; flex: 1 1 420px; line-height: 1.45; }
+  .xt .foot button { color: #7db0ff; display: inline; }
+  .xt .foot .foot-r { margin-left: auto; display: inline-flex; gap: 20px; align-items: center; }
+  .xt.collapsed { padding: 10px 16px; }
+  .xt.collapsed button { color: #7db0ff; font-size: 12.5px; }
+  .invfilters { display: flex; gap: 8px; margin: 2px 0 12px; flex-wrap: wrap; align-items: center; }
+  .invfilters select { background: #0b1017; border: 1px solid var(--border); border-radius: 7px;
+    color: var(--text); padding: 5px 8px; font-size: 12px; }
+  .actbar { display: flex; align-items: center; gap: 12px; margin: 2px 0 12px; }
+  .actbar button { margin-left: auto; }
+  table.acttable td b { font-weight: 700; }
+  .act-sec { margin-bottom: 22px; }
+  .act-sec-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+  .act-sec-h h3 { font-size: 13px; font-weight: 700; margin: 0; text-transform: uppercase; letter-spacing: .5px; }
+  .act-sec-h h3 .c { margin-left: 7px; color: var(--muted); font-weight: 600; }
+  .act-none { color: var(--muted); font-size: 12px; padding: 10px 2px; }
   .sources { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; font-size: 12px; }
   .src { background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; }
   .src .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .d-ok { background: var(--b-om); } .d-na { background: var(--b-ou); } .d-err { background: var(--b-un); }
   .d-skip { background: var(--b-nr); }
+  .src .miss { color: #d29922; }
+  .src .age { color: #6e7681; }
+  /* Phase 2 — ownership / type / MDE status pills */
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+          border: 1px solid transparent; white-space: nowrap; }
+  .own-ours { background: rgba(46,160,67,.15); color: #3fb950; border-color: rgba(46,160,67,.4); }
+  .own-unclear { background: rgba(210,153,34,.15); color: #d29922; border-color: rgba(210,153,34,.4); }
+  .own-third_party { background: rgba(110,118,129,.15); color: #8b949e; border-color: rgba(110,118,129,.4); }
+  .mde-covered { background: rgba(46,160,67,.15); color: #3fb950; border-color: rgba(46,160,67,.4); }
+  .mde-mde_missing { background: rgba(248,81,73,.15); color: #f85149; border-color: rgba(248,81,73,.45); }
+  .mde-identify_first { background: rgba(210,153,34,.15); color: #d29922; border-color: rgba(210,153,34,.4); }
+  .mde-not_applicable { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
+  .mde-third_party { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
+  .typ { font-size: 12px; } .typ .conf { color: #6e7681; font-size: 10px; margin-left: 4px; }
+  .typ .lowconf { color: #d29922; }
+  .bk { display: block; font-size: 11px; color: #8b949e; margin-top: 3px; }
+  .bk .mde-mde_missing, .bk .mde-covered { font-size: 10px; padding: 1px 6px; }
+  .tabbar { display: flex; gap: 6px; margin: 4px 0 12px; }
+  .tabbar .tb { padding: 6px 14px; border-radius: 8px 8px 0 0; border: 1px solid var(--border); border-bottom: none;
+                background: var(--panel); cursor: pointer; font-size: 13px; color: #8b949e; }
+  .tabbar .tb.on { color: #e6edf3; border-color: var(--accent); background: rgba(31,111,235,.08); }
+  .tabbar .tb .c { color: #6e7681; margin-left: 4px; }
+  .dangling { color: #f85149; font-weight: 600; }
   table { width: 100%; border-collapse: collapse;
     background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
     border-radius: 14px; overflow: hidden; }
@@ -103,10 +176,11 @@
   th { color: var(--muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; }
   tbody tr:hover td { background: rgba(255,255,255,.015); }
   tr:last-child td { border-bottom: 0; }
-  .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: var(--ink); }
-  .pill.owned_monitored { background: var(--b-om); } .pill.owned_unmonitored { background: var(--b-ou); }
-  .pill.trusted_perimeter { background: var(--b-tp); } .pill.external_hoster { background: var(--b-ex); color: var(--text); }
-  .pill.unattributed { background: var(--b-un); } .pill.unresolved { background: var(--b-nr); color: var(--text); }
+  /* Legacy bucket pills — solid bright background needs dark ink. Scoped to the
+     bucket classes so it never overrides the Phase 2 ownership/MDE pill colors. */
+  .pill.owned_monitored { background: var(--b-om); color: var(--ink); } .pill.owned_unmonitored { background: var(--b-ou); color: var(--ink); }
+  .pill.trusted_perimeter { background: var(--b-tp); color: var(--ink); } .pill.external_hoster { background: var(--b-ex); color: var(--text); }
+  .pill.unattributed { background: var(--b-un); color: var(--ink); } .pill.unresolved { background: var(--b-nr); color: var(--text); }
   .muted { color: var(--muted); } .note { color: var(--muted); font-size: 11px; }
   .empty { color: var(--muted); padding: 40px; text-align: center; }
   code { display: inline-block; background: #0e1726; border: 1px solid var(--border); padding: 3px 8px;
@@ -163,19 +237,44 @@
   #cvebar input { background: #0b1017; border: 1px solid var(--border); border-radius: 6px;
     color: var(--text); padding: 6px 9px; font-size: 12px; }
   #cve-id { width: 150px; } #cve-prod { width: 180px; } #cve-fixed { width: 180px; }
+  #custom-fields { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #custom-fields.hidden { display: none; }  /* ID beats a bare .hidden, so hide explicitly */
+  #threat-pick { background: #0b1017; border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 6px 9px; font-size: 12px; }
+  #threat-info a { color: var(--accent); margin-left: 6px; }
+  .kev { display: inline-block; background: rgba(248,81,73,.18); color: #f85149; border: 1px solid rgba(248,81,73,.5);
+    font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-left: 6px; text-transform: uppercase; }
   .cv { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin-right: 6px; white-space: nowrap; }
   .cv-vuln { background: var(--b-un); color: var(--ink); }
   .cv-patched { background: rgba(46,160,67,.2); color: #2ea043; border: 1px solid rgba(46,160,67,.5); }
-  .cv-unknown { background: rgba(210,153,34,.2); color: #d29922; border: 1px solid rgba(210,153,34,.5); }
-  .cv-na { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+  .cv-version { background: rgba(210,153,34,.2); color: #d29922; border: 1px solid rgba(210,153,34,.5); }
+  .cv-absent { background: rgba(255,255,255,.04); color: var(--muted); border: 1px solid var(--border); }
+  .cv-nodata { background: transparent; color: #d29922; border: 1px dashed rgba(210,153,34,.5); }
+  .tile .l2 { font-size: 9px; color: #5b6572; letter-spacing: .3px; margin-top: 3px; }
+  details.ipx summary { list-style: none; cursor: pointer; }
+  details.ipx summary::-webkit-details-marker { display: none; }
+  details.ipx .ipmore { font-size: 10px; color: var(--accent); border: 1px solid var(--border);
+    border-radius: 6px; padding: 0 5px; margin-left: 3px; }
+  details.ipx[open] summary { margin-bottom: 4px; }
+  details.ipx > code { margin-top: 2px; }
 </style>
 </head>
 <body>
 <div id="progress" class="progress hidden"><div class="bar"></div></div>
 <header>
   <div class="brand">
-    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+    <div class="logo"><svg viewBox="0 20 200 120" aria-hidden="true">
+      <defs>
+        <linearGradient id="w1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8FE3FF"/><stop offset="1" stop-color="#2F8BFF"/></linearGradient>
+        <linearGradient id="w2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4FB8FF"/><stop offset="1" stop-color="#1557E0"/></linearGradient>
+        <linearGradient id="w3" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E6EF0"/><stop offset="1" stop-color="#0B2F9E"/></linearGradient>
+        <linearGradient id="w4" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1449C8"/><stop offset="1" stop-color="#071C63"/></linearGradient>
+      </defs>
+      <path d="M100 30 L2 106 L40 124 L66 110 Z" fill="url(#w1)"/><path d="M100 30 L66 110 L100 132 Z" fill="url(#w2)"/>
+      <path d="M100 30 L100 132 L134 110 Z" fill="url(#w3)"/><path d="M100 30 L134 110 L160 124 L198 106 Z" fill="url(#w4)"/>
+    </svg></div>
     <div>
+      <div class="brandmark">STEALTH<b>4</b></div>
       <h1>Domain Exposure</h1>
       <div class="sub" id="subtitle">Map your external footprint to what you own and watch.</div>
     </div>
@@ -232,12 +331,22 @@
           <input type="file" accept=".csv,text/csv" id="defender-sw-file" />
           <button class="ghost sm" onclick="copySnip('mde_software_kql')">⧉ Copy KQL</button>
           <button class="ghost sm" onclick="toggleSnip('mde_software_kql')">Show KQL</button>
-          <span class="opt">software inventory — optional</span>
+          <span class="opt">software inventory — pulled live, or paste</span>
         </div>
         <pre class="snip hidden" id="snip-mde_software_kql"></pre>
-        <p class="note">Installed software per device (needs Defender Vulnerability Management) — shown against monitored IPs.</p>
+        <p class="note">Installed software per device (needs Defender Vulnerability Management) — shown against monitored IPs. <b>Pull live</b> fetches this over advanced hunting when you sign in; paste a CSV only if you're not signed in or that licence is missing.</p>
         <textarea id="defender-sw-csv" placeholder="…or paste the software-inventory CSV here"></textarea>
         <div class="state" id="state-defender-sw"></div>
+        <div class="row" style="margin-top:10px">
+          <input type="file" accept=".csv,text/csv" id="defender-vuln-file" />
+          <button class="ghost sm" onclick="copySnip('mde_vuln_kql')">⧉ Copy KQL</button>
+          <button class="ghost sm" onclick="toggleSnip('mde_vuln_kql')">Show KQL</button>
+          <span class="opt">known CVEs — pulled live, or paste</span>
+        </div>
+        <pre class="snip hidden" id="snip-mde_vuln_kql"></pre>
+        <p class="note">Defender-asserted CVEs per device (<code>DeviceTvmSoftwareVulnerabilities</code>) — shown against monitored IPs, separate from the external Shodan view. <b>Pull live</b> fetches these over advanced hunting when you sign in (needs Defender Vulnerability Management); paste a CSV otherwise.</p>
+        <textarea id="defender-vuln-csv" placeholder="…or paste the vulnerabilities CSV here"></textarea>
+        <div class="state" id="state-defender-vuln"></div>
       </div>
 
       <div class="panel fill">
@@ -297,7 +406,8 @@
       <ul>
         <li>Single-tenant app registration, delegated flow. Sign in as a user with <b>Global Reader</b>.
           Register <code>http://127.0.0.1:5057/auth/callback</code> as a redirect URI.</li>
-        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations + Defender hunting.
+        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations, plus the
+          Defender internet-facing devices, software inventory and known CVEs, all pulled live via advanced hunting.
           For the domain picker, add <code>Domain.Read.All</code> and <b>grant admin consent</b> on the app
           registration (optional — import mode takes a pasted domain list instead).</li>
         <li>Azure Service Management: <code>user_impersonation</code> — Resource Graph public IPs.</li>
@@ -321,13 +431,19 @@
     <span id="filterstatus" class="note"></span>
   </div>
   <div id="cvebar" class="hidden">
-    <input id="cve-id" placeholder="CVE id — optional" autocomplete="off" spellcheck="false" />
-    <input id="cve-prod" placeholder="Product (IIS, nginx, Apache…)" autocomplete="off" spellcheck="false" />
-    <input id="cve-fixed" placeholder="Fixed-in version (e.g. 10.0.19042)" autocomplete="off" spellcheck="false" />
-    <button class="ghost sm" onclick="runCheck()">Check</button>
+    <select id="threat-pick" onchange="onThreatPick()" title="A verified threat profile, or a custom product/version check">
+      <option value="">Custom check…</option>
+    </select>
+    <span id="custom-fields">
+      <input id="cve-id" placeholder="CVE id — optional" autocomplete="off" spellcheck="false" />
+      <input id="cve-prod" placeholder="Product (IIS, nginx, Apache…)" autocomplete="off" spellcheck="false" />
+      <input id="cve-fixed" placeholder="Fixed-in version (e.g. 10.0.19042)" autocomplete="off" spellcheck="false" />
+      <button class="ghost sm" onclick="runCheck()">Check</button>
+    </span>
     <button class="ghost sm" onclick="clearCheck()">Clear</button>
     <label class="note" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="cve-affected" onchange="if(RUN)renderTable()"> only affected</label>
     <span id="cve-status" class="note"></span>
+    <span id="threat-info" class="note"></span>
   </div>
   <div id="mapwrap" class="hidden">
     <div class="maphdr">Where the IPs resolve <span class="note">— geolocated via ip-api.com (external lookup); approximate</span></div>
@@ -376,7 +492,9 @@ function providerIcon(name) {
   if (!n || n === "unknown") return SERVER_GLYPH;
   return cloudGlyph("#8b95a5");
 }
-let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [];
+let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [], TAB = "actnow", THREATS = [];
+// Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
+let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false }, THREATFILTER = null;
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
 function normDomain(s) {
@@ -429,23 +547,66 @@ async function loadSnippets() {
   try { SNIPS = await (await fetch("/api/snippets")).json(); } catch (e) { SNIPS = {}; }
   Object.keys(SNIPS).forEach(k => { const el = document.getElementById("snip-" + k); if (el) el.textContent = SNIPS[k]; });
 }
+async function loadThreats() {
+  try { THREATS = (await (await fetch("/api/threats")).json()).profiles || []; }
+  catch (e) { THREATS = []; }
+  const sel = document.getElementById("threat-pick");
+  if (!sel) return;
+  THREATS.forEach(p => {
+    const o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = p.cve ? `${p.name} — ${p.cve}` : p.name;
+    sel.appendChild(o);
+  });
+  if (RUN) render();  // tiles + Act-now need the profiles; re-render if a run is up
+}
+function threatById(id) { return THREATS.find(p => p.id === id); }
+function onThreatPick() {
+  const id = document.getElementById("threat-pick").value;
+  const custom = document.getElementById("custom-fields");
+  if (id) {
+    custom.classList.add("hidden");
+    CHECK = { mode: "profile", id };
+  } else {
+    custom.classList.remove("hidden");
+    CHECK = null;
+    document.getElementById("threat-info").innerHTML = "";
+  }
+  if (RUN) renderTable();
+}
 function toggleSnip(k) { document.getElementById("snip-" + k).classList.toggle("hidden"); }
 function copySnip(k) { navigator.clipboard && navigator.clipboard.writeText(SNIPS[k] || ""); }
 
-function wireFile(fileId, taId, stateId, label) {
+let IMPORT_AGE = {};  // source name → uploaded file's last-modified ms (the export's age)
+function agoLabel(ms) {
+  if (!ms) return "";
+  const d = Date.now() - ms;
+  if (d < 0) return "";
+  const day = 864e5, hr = 36e5, min = 6e4;
+  if (d >= day) return `${Math.round(d / day)}d ago`;
+  if (d >= hr)  return `${Math.round(d / hr)}h ago`;
+  if (d >= min) return `${Math.round(d / min)}m ago`;
+  return "just now";
+}
+function wireFile(fileId, taId, stateId, label, srcName) {
   const f = document.getElementById(fileId), ta = document.getElementById(taId);
   f.addEventListener("change", () => {
     const file = f.files[0]; if (!file) return;
+    if (srcName) IMPORT_AGE[srcName] = file.lastModified || 0;  // the export's own age
     const r = new FileReader();
-    r.onload = () => { ta.value = String(r.result || ""); markState(stateId, ta.value, label); };
+    r.onload = () => { ta.value = String(r.result || ""); markState(stateId, ta.value, label, srcName); };
     r.readAsText(file);
   });
-  ta.addEventListener("input", () => markState(stateId, ta.value, label));
+  ta.addEventListener("input", () => {
+    if (srcName) delete IMPORT_AGE[srcName];  // pasted by hand — age unknown, don't claim one
+    markState(stateId, ta.value, label, srcName);
+  });
 }
-function markState(stateId, text, label) {
+function markState(stateId, text, label, srcName) {
   const el = document.getElementById(stateId);
   const lines = (text.trim() ? text.trim().split(/\r?\n/).length - 1 : 0);
-  el.textContent = text.trim() ? `${label}: ~${Math.max(lines,0)} rows loaded` : "";
+  const age = srcName && IMPORT_AGE[srcName] ? ` · exported ${agoLabel(IMPORT_AGE[srcName])}` : "";
+  el.textContent = text.trim() ? `${label}: ~${Math.max(lines, 0)} rows loaded${age}` : "";
   el.classList.toggle("ok", !!text.trim());
 }
 
@@ -500,6 +661,7 @@ function gatherImports() {
   return {
     defender: document.getElementById("defender-csv").value,
     defender_software: document.getElementById("defender-sw-csv").value,
+    defender_vulns: document.getElementById("defender-vuln-csv").value,
     azure: document.getElementById("azure-csv").value,
     entra: document.getElementById("entra-csv").value,
   };
@@ -532,14 +694,13 @@ async function scan(url) {
 }
 
 function render() {
-  const s = RUN.summary;
   document.getElementById("filterbar").classList.remove("hidden");
   document.getElementById("subtitle").textContent =
     `${(RUN.apexes && RUN.apexes[0]) || RUN.apex || ""} · ${RUN.demo ? "Demo inventory" : "Live asset inventory"}`;
-  document.getElementById("tiles").innerHTML = BUCKETS.map(([k, label]) =>
-    `<div class="tile ${FILTER===k?'active':''}" data-b="${k}" onclick="setFilter('${k}')">
-       <div class="ic">${TILE_ICONS[k] || ""}</div>
-       <div><div class="n2">${s.buckets[k]||0}</div><div class="l">${label}</div></div></div>`).join("");
+  // Count assets (not IPs), one per primary bucket, so each tile's number equals
+  // the rows shown when it is clicked. IP totals ride along as a sub-line.
+  const assets = buildAssets();
+  renderThreatTiles(assets);
   const m = MODES[RUN.source_mode] || MODES.public;
   const modeChip = `<div class="src" style="border-color:${m[1]};border-width:2px"><span class="dot" style="background:${m[1]}"></span><b>Data source:</b> ${m[0]}</div>`;
   document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(sourceChip).join("")
@@ -547,7 +708,73 @@ function render() {
   renderTable();
   drawMap();
 }
-function setFilter(k) { FILTER = (FILTER === k) ? null : k; render(); }
+// The top of the page: who has to act (columns) against what is wrong (rows).
+// Every clickable number equals the inventory rows it reveals (acceptance 10).
+function renderThreatTiles(assets) {
+  const el = document.getElementById("tiles");
+  if (!SHOW_MATRIX) {
+    el.innerHTML = `<div class="xt collapsed"><button class="lnk" onclick="toggleMatrix()">▸ Show exposure overview</button></div>`;
+    document.getElementById("sources").classList.add("hidden");
+    return;
+  }
+  const m = topMatrix5(assets, THREATS);
+  const same = (g, id) => INVF.own === g.own && INVF.mde === g.mde && (THREATFILTER ? THREATFILTER.id : INVF.threat) === id;
+  const on = (g, id) => same(g, id) ? ' class="on"' : "";
+  const seg = (g, id, verdict, cls, lbl) => {
+    const n = g.threats[id][verdict];
+    return n ? `<button class="num ${cls}" onclick="pickCell('${g.own}','${g.mde}','${id}','${verdict}')">${n} ${lbl}</button>` : "";
+  };
+  const head = m.groups.map(g => `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}')">
+    <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`).join("");
+  const swOn = g => INVF.sw && !THREATFILTER && !INVF.threat && !INVF.cve && INVF.own === g.own && INVF.mde === g.mde;
+  const seen = m.groups.map(g => `<td${swOn(g) ? ' class="on"' : ""}>${g.seen
+    ? `<button class="num neu" onclick="pickCell('${g.own}','${g.mde}','','',false,true)">${g.seen} of ${g.total}</button>`
+    : `<span class="num nil">${g.seen} of ${g.total}</span>`}</td>`).join("");
+  const cveOn = g => INVF.cve && !THREATFILTER && !INVF.threat && INVF.own === g.own && INVF.mde === g.mde;
+  const cves = m.groups.map(g => `<td${cveOn(g) ? ' class="on"' : ""}>${g.cves
+    ? `<button class="num" onclick="pickCell('${g.own}','${g.mde}','','',true)">${g.cves} asset${g.cves === 1 ? "" : "s"}</button>`
+    : `<span class="num nil">None seen</span>`}</td>`).join("");
+  const rows = THREATS.map(p => `<tr><th scope="row"><span class="lab">${esc(p.name)}${p.exploited ? '<span class="exp">Exploited</span>' : ""}</span>
+    <span class="sub">${esc([p.cve, p.fix_date && `fix ${p.fix_date}`].filter(Boolean).join(" · "))}</span></th>${m.groups.map(g => {
+      const body = seg(g, p.id, "confirmed", "s-conf", "confirmed") + seg(g, p.id, "needs_checking", "s-need", "to check") + seg(g, p.id, "patched", "s-pat", "patched");
+      const blind = g.threats[p.id].unknown;
+      return `<td${on(g, p.id)}>${body || '<span class="num nil">None seen</span>'}${blind ? `<span class="sub">${blind} unknown</span>` : ""}</td>`;
+    }).join("")}</tr>`).join("");
+  // A source that failed is never tucked away: the chips stay open until all are ok.
+  const failed = RUN.sources.some(x => x.status !== "ok");
+  const open = SHOW_SOURCES || failed;
+  document.getElementById("sources").classList.toggle("hidden", !open);
+  const warn = m.noInventory ? `<span class="warn">${m.noInventory} of ${m.groups[0].total} Defender assets have no software or CVE data loaded, so Defender can't confirm or clear them.
+    <button onclick="toggleSetup()">Add software inventory</button></span>` : "";
+  const toggle = failed ? "" : `<button aria-expanded="${open}" onclick="toggleSources()">${open ? "Hide" : "Show"} data sources (${RUN.sources.length})</button>`;
+  el.innerHTML = `<div class="xt"><table><colgroup><col class="lead"><col><col><col><col></colgroup>
+    <thead><tr><th scope="col"><button onclick="pickCell('','')"><span class="big">${assets.length}</span><span class="lab">Internet-facing assets</span>
+      <span class="sub">${assets.filter(hasWebPort).length} with a web port seen</span></button></th>${head}</tr></thead>
+    <tbody><tr><th scope="row"><span class="lab">Software identified</span><span class="sub">the rest are unknown, not safe</span></th>${seen}</tr>
+    <tr><th scope="row"><span class="lab">Known CVEs</span><span class="sub">matched on version, verify first</span></th>${cves}</tr>${rows}</tbody></table>
+    <div class="foot">${warn}<span class="foot-r">${toggle}<button onclick="toggleMatrix()">Hide overview</button></span></div></div>`;
+}
+let SHOW_SOURCES = false;
+function toggleSources() { SHOW_SOURCES = !SHOW_SOURCES; render(); }
+// Collapse the whole exposure overview to work in the inventory alone. Persisted.
+let SHOW_MATRIX = localStorage.getItem("dx_matrix") !== "0";
+function toggleMatrix() { SHOW_MATRIX = !SHOW_MATRIX; localStorage.setItem("dx_matrix", SHOW_MATRIX ? "1" : "0"); render(); }
+// Drill into one matrix cell. Other filters are reset so the row count matches the number clicked.
+function pickCell(own, mde, id, verdict, cve, sw) {
+  FILTER = null; SEARCH = "";
+  const sb = document.getElementById("search"); if (sb) sb.value = "";
+  const ca = document.getElementById("cve-affected"); if (ca) ca.checked = false;
+  INVF = { own, type: "", mde, threat: "", cve: !!cve, sw: !!sw };
+  THREATFILTER = id ? { id, verdict } : null;
+  TAB = "inventory";
+  render();
+}
+function setFilter(k) {
+  if (k === "unresolved") { TAB = "unresolved"; FILTER = null; render(); return; }
+  TAB = "inventory";
+  FILTER = (FILTER === k) ? null : k;
+  render();
+}
 function hostsFor(ip) { return RUN.hosts.filter(h => (h.ips||[]).includes(ip)).map(h => h.hostname); }
 
 let _world = null, _worldFailed = false;
@@ -606,8 +833,12 @@ async function drawMap() {
 
 function sourceChip(src) {
   const cls = src.status === "ok" ? "d-ok" : src.status === "not_authorised" ? "d-na" : src.status === "skipped" ? "d-skip" : "d-err";
-  const detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
-  return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}</div>`;
+  let detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
+  if (src.status === "ok" && src.missing_fields && src.missing_fields.length) {
+    detail += ` · <span class="miss" title="This export does not carry these columns — update the script to include them">missing: ${src.missing_fields.join(", ")}</span>`;
+  }
+  const age = IMPORT_AGE[src.name] ? ` · <span class="age">exported ${agoLabel(IMPORT_AGE[src.name])}</span>` : "";
+  return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}${age}</div>`;
 }
 async function loadLiveSources() {
   const box = document.getElementById("live-sources");
@@ -639,7 +870,6 @@ function buildAssets() {
   return assets.filter(a => a.host || hasWebPort(a));
 }
 function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
-function assetBuckets(a) { return new Set(a.ips.map(r => r.bucket)); }
 
 function hostedAt(rec) {
   if (rec.azure_resource_id || /azure|microsoft/i.test(rec.asn_provider || "")) return "Microsoft Azure";
@@ -665,6 +895,50 @@ function monitoredCell(a) {
   const devs = [...new Set(a.ips.filter(r => r.mde_device)
     .map(r => `✓ ${r.mde_device}${r.mde_os ? ` · <span class="note">${r.mde_os}</span>` : ""}`))];
   return devs.length ? devs.join("<br>") : '<span class="muted">no</span>';
+}
+// ── Phase 2 cells: one aggregated status per asset, most-actionable first ─────
+const OWN_PRIORITY = ["ours", "unclear", "third_party"];
+const MDE_PRIORITY = ["mde_missing", "identify_first", "covered", "not_applicable", "third_party"];
+function _pick(values, order) {
+  for (const k of order) if (values.includes(k)) return k;
+  return values[0] || "";
+}
+function ownershipCell(a) {
+  const own = _pick(a.ips.map(r => r.ownership), OWN_PRIORITY);
+  const label = (a.ips.find(r => r.ownership === own) || {}).ownership_label || own;
+  let detail = "";
+  if (own === "ours") {
+    const tags = [...new Set(a.ips.map(r => r.azure_owner_tag || r.azure_subscription_name).filter(Boolean))];
+    detail = tags.length ? `<div class="bk">${tags.join(", ")}</div>` : "";
+  } else {
+    const hosters = [...new Set(a.ips.map(hostedAt).filter(x => x && x !== "unknown"))];
+    detail = hosters.length ? `<div class="bk">${hosters.join(" · ")}</div>` : "";
+  }
+  return `<span class="pill own-${own}">${label}</span>${detail}`;
+}
+function typeCell(a) {
+  const seen = new Map();
+  a.ips.forEach(r => { if (!seen.has(r.asset_type)) seen.set(r.asset_type, r); });
+  return [...seen.values()].map(r => {
+    const conf = r.asset_type_confidence === "low" ? '<span class="conf lowconf">low confidence</span>'
+               : `<span class="conf">${r.asset_type_confidence}</span>`;
+    const ev = (r.asset_type_evidence || "").replace(/"/g, "&quot;");
+    return `<span class="typ" title="${ev}">${r.asset_type_label}${conf}</span>`;
+  }).join("<br>");
+}
+function mdeCell(a) {
+  const st = _pick(a.ips.map(r => r.mde_status), MDE_PRIORITY);
+  const rec = a.ips.find(r => r.mde_status === st) || a.ips[0] || {};
+  const label = rec.mde_status_label || st;
+  const reason = (rec.mde_reason || "").replace(/"/g, "&quot;");
+  let html = `<span class="pill mde-${st}" title="${reason}">${label}</span>`;
+  if (st === "covered" && rec.mde_device) html += `<div class="bk">✓ ${rec.mde_device}</div>`;
+  // WAF/LB backends are judged on their own.
+  const backends = a.ips.flatMap(r => r.backends || []);
+  backends.forEach(b => {
+    html += `<span class="bk">↳ ${b.host}: <span class="pill mde-${b.mde_status}">${b.mde_status_label}</span></span>`;
+  });
+  return html;
 }
 function assetSoftwareCell(a) {
   const mde = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
@@ -693,7 +967,27 @@ function assetHaystack(a) {
   return parts.filter(Boolean).join(" ").toLowerCase();
 }
 
-const CVLABEL = { vuln: "Vulnerable", patched: "Patched", unknown: "Unknown", na: "n/a" };
+const CVLABEL = { vuln: "Vulnerable", patched: "Patched", version: "Version unknown",
+                  absent: "Not detected", nodata: "Not applicable" };
+const CV_AFFECTED = new Set(["vuln", "version"]);  // what "only affected" keeps
+// Product aliases, so "IIS" and "Internet Information Services" are one product,
+// and a banner like "OpenResty" counts as nginx. Each group is a set of
+// lower-case substrings; a label matches the group if it contains any of them.
+const PRODUCT_ALIASES = [
+  ["iis", "internet information services", "microsoft-iis", "microsoft internet information"],
+  ["apache http", "apache2", "httpd"],   // Apache HTTP Server — not Tomcat
+  ["nginx", "openresty"],
+  ["php"],
+];
+function productMatchers(input) {
+  const q = String(input || "").trim().toLowerCase();
+  if (!q) return [];
+  for (const group of PRODUCT_ALIASES) {
+    if (group.some(a => q.includes(a) || a.includes(q))) return group;
+  }
+  return [q];
+}
+function searchHit(hay, q) { return productMatchers(q).some(m => hay.includes(m)); }
 function verParts(v) { return String(v || "").split(/[^0-9]+/).filter(Boolean).map(Number); }
 function cmpVer(a, b) {
   const pa = verParts(a), pb = verParts(b);
@@ -709,10 +1003,9 @@ function labelVersion(label) {
   return m ? m[0].replace(/_/g, ".") : "";
 }
 function checkAsset(a) {
-  const prod = CHECK.product.toLowerCase();
+  const matchers = productMatchers(CHECK.product);
   const sw = [...new Set(a.ips.flatMap(r => [...(r.mde_software || []), ...(r.software || [])]))];
-  const hasInventory = a.ips.some(r => (r.mde_software || []).length);
-  const matches = sw.filter(s => s.toLowerCase().includes(prod));
+  const matches = sw.filter(s => { const l = s.toLowerCase(); return matchers.some(m => l.includes(m)); });
   if (matches.length) {
     let sawVersion = false;
     for (const s of matches) {
@@ -722,11 +1015,161 @@ function checkAsset(a) {
       if (cmpVer(v, CHECK.fixed) < 0) return { state: "vuln", detail: `${s} < ${CHECK.fixed}` };
     }
     return sawVersion ? { state: "patched", detail: `${matches[0]} ≥ ${CHECK.fixed}` }
-                      : { state: "unknown", detail: `${matches[0]} — version unknown` };
+                      : { state: "version", detail: `${matches[0]} — version not seen` };
   }
-  return hasInventory ? { state: "na", detail: "product not in Defender inventory" }
-                      : { state: "unknown", detail: "no software inventory — cannot rule out" };
+  // Product not among what we can see. "Not detected" only when we actually have
+  // a software list to look at; otherwise we have no basis to judge, so it is
+  // "Not applicable" (not evaluated) — never shown as safe.
+  return sw.length ? { state: "absent", detail: "product not in detected software" }
+                   : { state: "nodata", detail: "no software signal — not evaluated" };
 }
+function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); }
+// Threat-profile verdicts (Phase 4) — precomputed per IP on the server; the
+// asset takes its most-actionable IP verdict.
+const THREAT_CV = { confirmed: "vuln", needs_checking: "version", patched: "patched", not_detected: "absent", not_applicable: "nodata" };
+const THREAT_LABEL = { confirmed: "Confirmed", needs_checking: "Needs checking", patched: "Patched", not_detected: "Not detected", not_applicable: "Not applicable" };
+const THREAT_PRIORITY = ["confirmed", "needs_checking", "patched", "not_detected", "not_applicable"];
+const THREAT_AFFECTED = new Set(["confirmed", "needs_checking"]);
+function checkAssetProfile(a, id) {
+  const results = a.ips.map(r => (r.threats || {})[id]).filter(Boolean);
+  if (!results.length) return { state: "not_detected", detail: "not evaluated" };
+  for (const st of THREAT_PRIORITY) {
+    const hit = results.find(v => v.verdict === st);
+    if (hit) return { state: hit.verdict, detail: hit.evidence || "" };
+  }
+  return { state: results[0].verdict, detail: results[0].evidence || "" };
+}
+// ==== Phase 5: Act-now action list (pure logic, unit-tested) ====
+// Aggregation priorities — most-actionable first, so one value per asset.
+const OWN5 = ["ours", "unclear", "third_party"];
+const TYPE5 = ["network_device", "waf_lb", "windows_host", "linux_host", "paas", "unknown"];
+const MDE5 = ["mde_missing", "identify_first", "covered", "not_applicable", "third_party"];
+const WEB_PORTS5 = new Set([80, 443, 8080, 8443, 8000, 8008, 8888, 4443, 3000, 5000, 8081, 8082, 9443, 9000]);
+function pick5(values, order) { for (const k of order) if (values.includes(k)) return k; return values[0] || ""; }
+function assetName5(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
+function isInternetFacing5(a) {
+  return a.ips.some(r => r.mde_internet_facing) ||
+         a.ips.some(r => (r.ports || []).some(p => WEB_PORTS5.has(p)));
+}
+function actionOwner5(a) {
+  const tags = [...new Set(a.ips.map(r => r.azure_owner_tag || r.azure_subscription_name).filter(Boolean))];
+  if (tags.length) return tags.join(", ");
+  const h = [...new Set(a.ips.map(r => r.asn_provider || r.geo_org).filter(Boolean))];
+  return h[0] || "—";
+}
+// Counts per profile per verdict, over assets (not IPs), using the SAME verdict
+// the table shows — so a tile's number always equals the rows a click reveals.
+function threatCounts5(assets, profiles) {
+  const out = {};
+  for (const p of profiles) out[p.id] = { confirmed: 0, needs_checking: 0, patched: 0, not_detected: 0, not_applicable: 0 };
+  for (const a of assets) for (const p of profiles) {
+    const st = checkAssetProfile(a, p.id).state;
+    if (out[p.id][st] != null) out[p.id][st]++;
+  }
+  return out;
+}
+// The next concrete step for one (asset, threat, verdict). Policy, not a guess.
+function nextAction5(state, atype, own, mde, prof) {
+  if (own === "third_party") return "Request confirmation from hoster";
+  if (state === "coverage") return "Onboard to Defender (MDE)";
+  if (state === "confirmed") {
+    if (atype === "network_device") return "Apply vendor patch" + (prof && prof.exploited ? " (exploited)" : "");
+    return "Patch now" + (prof && prof.fix_date ? ` — fix ${prof.fix_date}` : "");
+  }
+  if (state === "needs_checking") {
+    if (mde === "identify_first" || atype === "unknown") return "Identify the asset, then confirm";
+    return "Confirm version / Defender data";
+  }
+  return "Review";
+}
+// Rank weight — known-exploited, then confirmed, internet-facing, ours, no MDE.
+function actionScore5(state, own, mde, inet, prof) {
+  let s = 0;
+  if (state === "confirmed" && prof && prof.exploited) s += 1000;
+  if (state === "confirmed") s += 500;
+  if (state === "needs_checking") s += 200;
+  if (inet) s += 120;
+  if (own === "ours") s += 60;
+  if (mde === "mde_missing" || mde === "identify_first") s += 40;
+  if (state === "coverage") s += 30;
+  return s;
+}
+function makeItem5(a, prof, state, evidence, own, atype, mde, inet) {
+  const label = prof ? (prof.name + (prof.cve ? ` · ${prof.cve}` : "")) : "Defender coverage";
+  const verdict = state === "coverage" ? "Coverage gap"
+                : state === "confirmed" ? "Confirmed" : "Needs checking";
+  return {
+    asset: assetName5(a), assetObj: a, pid: prof ? prof.id : "", state,
+    threat: label, verdict, reason: `${label} — ${verdict}`,
+    evidence: evidence || "", owner: actionOwner5(a),
+    nextAction: nextAction5(state, atype, own, mde, prof),
+    exploited: !!(prof && prof.exploited),
+    score: actionScore5(state, own, mde, inet, prof),
+  };
+}
+// The ranked action list: every asset/threat that is Confirmed or Needs checking,
+// plus owned assets with no Defender coverage. Patched/Not-detected never appear.
+function buildActionList5(assets, profiles) {
+  const items = [];
+  for (const a of assets) {
+    const own = pick5(a.ips.map(r => r.ownership || ""), OWN5);
+    const atype = pick5(a.ips.map(r => r.asset_type || ""), TYPE5);
+    const mde = pick5(a.ips.map(r => r.mde_status || ""), MDE5);
+    const inet = isInternetFacing5(a);
+    let hasThreat = false;
+    for (const p of profiles) {
+      const v = checkAssetProfile(a, p.id);
+      if (v.state === "confirmed" || v.state === "needs_checking") {
+        hasThreat = true;
+        items.push(makeItem5(a, p, v.state, v.detail, own, atype, mde, inet));
+      }
+    }
+    if (!hasThreat && own === "ours" && (mde === "mde_missing" || mde === "identify_first")) {
+      items.push(makeItem5(a, null, "coverage", "Owned asset with no Defender device", own, atype, mde, inet));
+    }
+  }
+  items.sort((x, y) => y.score - x.score || (x.asset > y.asset ? 1 : x.asset < y.asset ? -1 : 0));
+  return items;
+}
+function actionCsv5(items) {
+  const q = s => `"${String(s == null ? "" : s).replace(/"/g, '""')}"`;
+  const head = ["Asset", "Threat", "Verdict", "Evidence", "Owner", "Next action"];
+  const lines = [head.map(q).join(",")];
+  for (const it of items) lines.push([it.asset, it.threat, it.verdict, it.evidence, it.owner, it.nextAction].map(q).join(","));
+  return lines.join("\r\n");
+}
+// Top-of-page matrix. "uncovered" is every MDE status except covered. An asset with
+// no software signal counts as unknown for a threat, never as not affected.
+const MATRIX5 = [
+  { own: "ours", mde: "covered", label: "Ours, in Defender", sub: "patch it ourselves" },
+  { own: "ours", mde: "uncovered", label: "Ours, not in Defender", sub: "identify, then onboard" },
+  { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
+  { own: "third_party", mde: "", label: "Partner", sub: "ask the partner" },
+];
+function mdeMatch5(a, want) {
+  const st = pick5(a.ips.map(r => r.mde_status || ""), MDE5);
+  return !want || (want === "uncovered" ? st !== "covered" : st === want);
+}
+function topMatrix5(assets, profiles) {
+  const any = (a, ...keys) => a.ips.some(r => keys.some(k => (r[k] || []).length));
+  const groups = MATRIX5.map(c => {
+    const list = assets.filter(a => pick5(a.ips.map(r => r.ownership || ""), OWN5) === c.own && mdeMatch5(a, c.mde));
+    const threats = {};
+    profiles.forEach(p => {
+      const n = threats[p.id] = { confirmed: 0, needs_checking: 0, patched: 0, unknown: 0 };
+      list.forEach(a => {
+        const st = checkAssetProfile(a, p.id).state;
+        if (st in n) n[st]++;
+        else if (st === "not_detected" && !any(a, "software", "mde_software")) n.unknown++;
+      });
+    });
+    return { ...c, list, total: list.length, threats,
+      seen: list.filter(a => any(a, "software", "mde_software")).length,
+      cves: list.filter(a => any(a, "vulns", "mde_vulns")).length };
+  });
+  return { groups, noInventory: groups[0].list.filter(a => !any(a, "mde_software", "mde_vulns")).length };
+}
+// ==== end Phase 5 pure ====
 function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
 function runCheck() {
   const prod = document.getElementById("cve-prod").value.trim();
@@ -737,73 +1180,219 @@ function runCheck() {
 }
 function clearCheck() {
   CHECK = null;
+  ["cve-id", "cve-prod", "cve-fixed"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+  const sel = document.getElementById("threat-pick"); if (sel) sel.value = "";
+  document.getElementById("custom-fields").classList.remove("hidden");
   document.getElementById("cve-affected").checked = false;
   document.getElementById("cve-status").textContent = "";
+  document.getElementById("threat-info").innerHTML = "";
   renderTable();
 }
 
+// One primary status per asset, so every asset is counted once and lands in a
+// single tile. Order is most-actionable first; Phase 2 replaces this with the
+// real ownership model.
+const BUCKET_PRIORITY = ["owned_unmonitored", "unattributed", "owned_monitored",
+                         "trusted_perimeter", "external_hoster", "unresolved"];
+function primaryBucket(a) {
+  const have = new Set(a.ips.map(r => r.bucket));
+  for (const b of BUCKET_PRIORITY) if (have.has(b)) return b;
+  return a.ips[0] ? a.ips[0].bucket : "unresolved";
+}
+function ipCell(a) {
+  const ips = a.ips.map(r => r.ip);
+  if (!ips.length) return '<span class="muted">—</span>';
+  if (ips.length === 1) return `<code>${ips[0]}</code>`;
+  const rest = ips.slice(1).map(ip => `<code>${ip}</code>`).join("<br>");
+  return `<details class="ipx"><summary><code>${ips[0]}</code> <span class="ipmore">+${ips.length - 1}</span></summary>${rest}</details>`;
+}
+
+function tabBar() {
+  const un = RUN.hosts.filter(h => !(h.ips || []).length).length;
+  const dangling = RUN.hosts.filter(h => h.dangling).length;
+  const warn = dangling ? ` <span class="dangling" title="${dangling} dangling CNAME(s) — takeover risk">⚠</span>` : "";
+  const acts = THREATS.length ? buildActionList5(buildAssets(), THREATS).length : 0;
+  return `<div class="tabbar">
+    <div class="tb ${TAB === 'actnow' ? 'on' : ''}" onclick="setTab('actnow')">Act now<span class="c">${acts}</span></div>
+    <div class="tb ${TAB === 'inventory' ? 'on' : ''}" onclick="setTab('inventory')">Inventory</div>
+    <div class="tb ${TAB === 'unresolved' ? 'on' : ''}" onclick="setTab('unresolved')">Unresolved<span class="c">${un}</span>${warn}</div>
+  </div>`;
+}
+function renderUnresolved() {
+  const rows = [];
+  let shown = 0;
+  RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
+    if (SEARCH && !searchHit(h.hostname.toLowerCase(), SEARCH)) return;
+    shown++;
+    const flag = h.dangling
+      ? '<span class="dangling" title="CNAME points to a target that no longer resolves — subdomain-takeover risk">⚠ dangling CNAME</span>'
+      : '<span class="muted">no A/AAAA record</span>';
+    const cname = h.cname ? `<code>${h.cname}</code>` : '<span class="muted">—</span>';
+    rows.push(`<tr><td>${h.hostname}</td><td>${cname}</td><td>${flag}</td><td class="muted">${h.discovered_via}</td></tr>`);
+  });
+  const body = rows.length ? rows.join("") : '<tr><td colspan="4" class="empty">No unresolved names.</td></tr>';
+  updateFilterStatus(shown, "name");
+  return `<table><thead><tr><th>Name</th><th>CNAME target</th><th>Status</th><th>Found via</th></tr></thead><tbody>${body}</tbody></table>`;
+}
 function renderTable() {
+  if (TAB === "unresolved") {
+    document.getElementById("result").innerHTML = tabBar() + renderUnresolved();
+    return;
+  }
+  if (TAB === "actnow") {
+    document.getElementById("result").innerHTML = tabBar() + renderActNow();
+    return;
+  }
   const rows = [];
   let shown = 0;
   const checkOn = !!CHECK;
-  const tally = { vuln: 0, patched: 0, unknown: 0, na: 0 };
+  const profileMode = checkOn && CHECK.mode === "profile";
+  const tally = profileMode ? { confirmed: 0, needs_checking: 0, patched: 0, not_detected: 0, not_applicable: 0 }
+                            : { vuln: 0, patched: 0, version: 0, absent: 0, nodata: 0 };
   const onlyAff = checkOn && document.getElementById("cve-affected").checked;
   buildAssets().forEach(a => {
-    if (FILTER && !assetBuckets(a).has(FILTER)) return;
-    if (SEARCH && !assetHaystack(a).includes(SEARCH)) return;
+    if (FILTER && primaryBucket(a) !== FILTER) return;
+    if (THREATFILTER && checkAssetProfile(a, THREATFILTER.id).state !== THREATFILTER.verdict) return;
+    if (!passInvFilters(a)) return;
+    if (SEARCH && !searchHit(assetHaystack(a), SEARCH)) return;
     let pill = "";
-    if (checkOn) {
+    if (profileMode) {
+      const v = checkAssetProfile(a, CHECK.id); tally[v.state]++;
+      if (onlyAff && !THREAT_AFFECTED.has(v.state)) return;
+      pill = `<span class="cv cv-${THREAT_CV[v.state]}" title="${esc(v.detail)}">${THREAT_LABEL[v.state]}</span>`;
+    } else if (checkOn) {
       const v = checkAsset(a); tally[v.state]++;
-      if (onlyAff && (v.state === "patched" || v.state === "na")) return;
-      pill = `<span class="cv cv-${v.state}" title="${(v.detail || "").replace(/"/g, "&quot;")}">${CVLABEL[v.state]}</span>`;
+      if (onlyAff && !CV_AFFECTED.has(v.state)) return;
+      pill = `<span class="cv cv-${v.state}" title="${esc(v.detail)}">${CVLABEL[v.state]}</span>`;
     }
     shown++;
     const notes = [...new Set(a.ips.flatMap(r => r.notes || []))].join(" · ");
     const info = notes ? ` <span class="info" title="${notes.replace(/"/g, "&quot;")}">ⓘ</span>` : "";
     const host = pill + (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info;
-    const ipcell = a.ips.map(r => `<code>${r.ip}</code>`).join("<br>") || '<span class="muted">—</span>';
-    rows.push(`<tr><td>${host}</td><td>${ipcell}</td>
-      <td>${serverHostCell(a)}</td><td>${dnsCell(a)}</td><td>${monitoredCell(a)}</td>
-      <td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);
+    rows.push(`<tr><td>${host}</td><td>${ipCell(a)}</td>
+      <td>${ownershipCell(a)}</td><td>${typeCell(a)}</td><td>${dnsCell(a)}</td>
+      <td>${mdeCell(a)}</td><td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);
   });
-  if (!FILTER || FILTER === "unresolved") {
-    RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
-      if (SEARCH && !h.hostname.toLowerCase().includes(SEARCH)) return;
-      shown++;
-      rows.push(`<tr><td>${h.hostname} <span class="info" title="no A/AAAA record (${h.discovered_via})">ⓘ</span></td>
-        <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>
-        <td class="muted">—</td><td class="muted">—</td></tr>`);
-    });
-  }
-  const body = rows.length ? rows.join("") : `<tr><td colspan="6" class="empty">No assets match.</td></tr>`;
-  document.getElementById("result").innerHTML = `<table><thead><tr>
-    <th>Asset</th><th>IP addresses</th><th title="Who runs the server / IP network">Hosting</th>
-    <th title="DNS operator, from the authoritative nameservers">DNS</th><th>Monitoring</th>
+  const body = rows.length ? rows.join("") : '<tr><td colspan="7" class="empty">No assets match.</td></tr>';
+  document.getElementById("result").innerHTML = tabBar() + invFilterBar() + `<table><thead><tr>
+    <th>Asset</th><th>IP addresses</th><th title="Ours (in the imports), ownership unclear (cloud IP not imported) or a third party">Ownership</th>
+    <th title="Windows/Linux host, WAF/load balancer, network device, PaaS or unknown — with the evidence and confidence">Type</th>
+    <th title="DNS operator, from the authoritative nameservers">DNS</th>
+    <th title="Covered / MDE missing / Not applicable / Identify first — Defender for Endpoint only runs on Windows/Linux hosts">MDE status</th>
     <th title="Device inventory (Defender) + external view (Shodan)">Detected software</th>
     </tr></thead><tbody>${body}</tbody></table>`;
-  if (checkOn) {
+  if (profileMode) {
+    const p = threatById(CHECK.id) || {};
+    const kev = p.exploited ? ` <span class="kev" title="Actively exploited / in CISA KEV">exploited</span>` : "";
+    document.getElementById("cve-status").innerHTML =
+      `<b>${p.name || CHECK.id}</b>${p.cve ? " · " + p.cve : ""}${kev} — ${tally.confirmed} confirmed · ${tally.needs_checking} needs checking · ${tally.patched} patched · ${tally.not_detected} not detected`;
+    const refs = (p.references || []).map((u, i) =>
+      `<a href="${esc(u)}" target="_blank" rel="noopener">advisory${p.references.length > 1 ? " " + (i + 1) : ""}</a>`).join("");
+    document.getElementById("threat-info").innerHTML =
+      (p.fix ? `<span title="${esc(p.fix)}">fix: ${esc(p.fix_date || "see advisory")}</span>` : "") + refs;
+  } else if (checkOn) {
     const lbl = CHECK.cve ? CHECK.cve + " · " : "";
     document.getElementById("cve-status").innerHTML =
-      `${lbl}<b>${CHECK.product}</b> &lt; ${CHECK.fixed} — ${tally.vuln} vulnerable · ${tally.unknown} unknown · ${tally.patched} patched · ${tally.na} n/a`;
+      `${lbl}<b>${esc(CHECK.product)}</b> &lt; ${esc(CHECK.fixed)} — ${tally.vuln} vulnerable · ${tally.version} version unknown · ${tally.patched} patched · ${tally.absent} not detected · ${tally.nodata} n/a`;
+    document.getElementById("threat-info").innerHTML = "";
   }
   updateFilterStatus(shown);
 }
-function updateFilterStatus(shown) {
+function setTab(t) { TAB = t; render(); }
+function updateFilterStatus(shown, noun = "asset") {
   const el = document.getElementById("filterstatus");
   if (!el) return;
-  if (FILTER || SEARCH) {
+  const word = `${shown} ${noun}${shown === 1 ? "" : "s"}`;
+  const active = FILTER || SEARCH || THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw;
+  if (active) {
     const bits = [];
-    if (FILTER) bits.push(`bucket “${(BUCKETS.find(b => b[0] === FILTER) || [FILTER, FILTER])[1]}”`);
+    if (THREATFILTER) { const p = threatById(THREATFILTER.id) || {}; bits.push(`${p.name || THREATFILTER.id} = ${THREAT_LABEL[THREATFILTER.verdict] || THREATFILTER.verdict}`); }
+    if (INVF.own) bits.push(`ownership ${INVF.own}`);
+    if (INVF.type) bits.push(`type ${INVF.type}`);
+    if (INVF.mde) bits.push(`MDE ${INVF.mde}`);
+    if (INVF.cve) bits.push(`with a known CVE`);
+    if (INVF.sw) bits.push(`with identified software`);
+    if (INVF.threat) bits.push(`affected by ${(threatById(INVF.threat) || {}).name || INVF.threat}`);
     if (SEARCH) bits.push(`“${SEARCH}”`);
-    el.innerHTML = `${shown} asset${shown === 1 ? "" : "s"} · ${bits.join(" + ")} · <a onclick="clearFilters()">clear</a>`;
+    el.innerHTML = `${word} · ${bits.join(" + ")} · <a onclick="clearFilters()">clear</a>`;
   } else {
-    el.textContent = `${shown} asset${shown === 1 ? "" : "s"}`;
+    el.textContent = word;
   }
 }
 function clearFilters() {
-  FILTER = null; SEARCH = "";
+  FILTER = null; SEARCH = ""; THREATFILTER = null; INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false };
   const sb = document.getElementById("search"); if (sb) sb.value = "";
   render();
+}
+// ── Inventory filters (ownership / type / MDE / threat) ─────────────────────
+function passInvFilters(a) {
+  if (INVF.own && pick5(a.ips.map(r => r.ownership || ""), OWN5) !== INVF.own) return false;
+  if (INVF.type && pick5(a.ips.map(r => r.asset_type || ""), TYPE5) !== INVF.type) return false;
+  if (!mdeMatch5(a, INVF.mde)) return false;
+  if (INVF.cve && !a.ips.some(r => (r.vulns || []).length || (r.mde_vulns || []).length)) return false;
+  if (INVF.sw && !a.ips.some(r => (r.software || []).length || (r.mde_software || []).length)) return false;
+  if (INVF.threat) { const st = checkAssetProfile(a, INVF.threat).state; if (st !== "confirmed" && st !== "needs_checking") return false; }
+  return true;
+}
+function setInvFilter(kind, value) { INVF[kind] = value; render(); }
+function invFilterBar() {
+  const opt = (v, cur, label) => `<option value="${v}"${v === cur ? " selected" : ""}>${label}</option>`;
+  const ownSel = `<select onchange="setInvFilter('own',this.value)">${opt("", INVF.own, "Ownership: all")}${opt("ours", INVF.own, "Ours")}${opt("unclear", INVF.own, "Unclear")}${opt("third_party", INVF.own, "Third party")}</select>`;
+  const typeSel = `<select onchange="setInvFilter('type',this.value)">${opt("", INVF.type, "Type: all")}${opt("windows_host", INVF.type, "Windows host")}${opt("linux_host", INVF.type, "Linux host")}${opt("waf_lb", INVF.type, "WAF / LB")}${opt("network_device", INVF.type, "Network device")}${opt("paas", INVF.type, "PaaS")}${opt("unknown", INVF.type, "Unknown")}</select>`;
+  const mdeSel = `<select onchange="setInvFilter('mde',this.value)">${opt("", INVF.mde, "MDE: all")}${opt("covered", INVF.mde, "Covered")}${opt("uncovered", INVF.mde, "Not covered")}${opt("mde_missing", INVF.mde, "MDE missing")}${opt("identify_first", INVF.mde, "Identify first")}${opt("not_applicable", INVF.mde, "Not applicable")}${opt("third_party", INVF.mde, "Third party")}</select>`;
+  const thrOpts = THREATS.map(p => opt(p.id, INVF.threat, `Affected: ${p.name}`)).join("");
+  const thrSel = `<select onchange="setInvFilter('threat',this.value)">${opt("", INVF.threat, "Threat: all")}${thrOpts}</select>`;
+  const clr = (THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw)
+    ? ` <a class="lnk" onclick="clearFilters()">clear filters</a>` : "";
+  return `<div class="invfilters">${ownSel}${typeSel}${mdeSel}${thrSel}${clr}</div>`;
+}
+// ── Act now: the ranked worklist, most-actionable first, with CSV export ─────
+let LAST_ACTIONS = [];
+function renderActNow() {
+  const items = buildActionList5(buildAssets(), THREATS);
+  LAST_ACTIONS = items;
+  updateFilterStatus(items.length, "action");
+  if (!items.length) {
+    return `<div class="actbar"><span class="note">Nothing needs action right now — no confirmed or unconfirmed threats, and owned assets are covered.</span></div>
+      <div class="empty">Clear list.</div>`;
+  }
+  // Real threats first, coverage gaps as their own section — so a long tail of
+  // "no Defender device" never buries a confirmed CVE.
+  const threats = items.filter(it => it.state !== "coverage");
+  const gaps = items.filter(it => it.state === "coverage");
+  const pillCls = { confirmed: "cv-vuln", needs_checking: "cv-version", coverage: "cv-nodata" };
+  const rowsOf = list => list.map(it => {
+    const kev = it.exploited && it.state === "confirmed" ? ' <span class="kev">exploited</span>' : "";
+    return `<tr>
+      <td><b>${esc(it.asset)}</b></td>
+      <td><span class="cv ${pillCls[it.state] || "cv-nodata"}">${it.verdict}</span> ${esc(it.threat)}${kev}</td>
+      <td class="muted">${esc(it.evidence)}</td>
+      <td>${esc(it.owner)}</td>
+      <td><b>${esc(it.nextAction)}</b></td></tr>`;
+  }).join("");
+  const table = list => `<table class="acttable"><thead><tr>
+      <th>Asset</th><th>Threat</th><th>Evidence</th><th>Owner</th><th>Next action</th>
+    </tr></thead><tbody>${rowsOf(list)}</tbody></table>`;
+  const section = (title, sub, list) => `<div class="act-sec">
+      <div class="act-sec-h"><h3>${title}<span class="c">${list.length}</span></h3><span class="note">${sub}</span></div>
+      ${list.length ? table(list) : `<div class="act-none">${title === "Threats" ? "No confirmed or unconfirmed threats." : "Every owned asset has a Defender device."}</div>`}
+    </div>`;
+  return `<div class="actbar">
+      <span class="note"><b>${threats.length}</b> threat${threats.length === 1 ? "" : "s"} · <b>${gaps.length}</b> coverage gap${gaps.length === 1 ? "" : "s"}</span>
+      <button class="ghost sm" onclick="downloadActionCsv()">Export CSV</button>
+    </div>
+    ${section("Threats", "Confirmed or unconfirmed CVEs — act or verify", threats)}
+    ${section("Coverage gaps", "Owned assets with no Defender device — onboard to see their risk", gaps)}`;
+}
+function downloadActionCsv() {
+  const csv = actionCsv5(LAST_ACTIONS.length ? LAST_ACTIONS : buildActionList5(buildAssets(), THREATS));
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const apex = (RUN && (RUN.apexes && RUN.apexes[0] || RUN.apex)) || "assets";
+  a.href = url; a.download = `act-now-${apex}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 document.getElementById("scan").onclick = () => { const v = document.getElementById("url").value; if (v) scan(v); };
@@ -811,15 +1400,16 @@ document.getElementById("demo").onclick = () => scan("demo");
 document.getElementById("url").addEventListener("change", updateScanEnabled);
 document.getElementById("domains-txt").addEventListener("input", e => setDomains(parseDomainsText(e.target.value)));
 document.getElementById("export").onclick = () => { if (RUN) location.href = `/api/scan/${RUN.id}/export`; };
-wireFile("defender-file", "defender-csv", "state-defender", "Defender");
-wireFile("defender-sw-file", "defender-sw-csv", "state-defender-sw", "Software");
-wireFile("azure-file", "azure-csv", "state-azure", "Azure");
-wireFile("entra-file", "entra-csv", "state-entra", "Entra");
+wireFile("defender-file", "defender-csv", "state-defender", "Defender", "mde_internet_facing");
+wireFile("defender-sw-file", "defender-sw-csv", "state-defender-sw", "Software", "mde_software");
+wireFile("defender-vuln-file", "defender-vuln-csv", "state-defender-vuln", "Vulnerabilities", "mde_vulns");
+wireFile("azure-file", "azure-csv", "state-azure", "Azure", "azure_public_ips");
+wireFile("entra-file", "entra-csv", "state-entra", "Entra", "trusted_named_locations");
 document.getElementById("search").addEventListener("input", e => {
   SEARCH = e.target.value.trim().toLowerCase();
   if (RUN) renderTable();
 });
-updateScanEnabled(); loadSnippets(); refreshAuth();
+updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth();
 </script>
 </body>
 </html>
