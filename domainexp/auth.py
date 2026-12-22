@@ -16,6 +16,9 @@ from .config import ARM_SCOPE, GRAPH_SCOPES, Config
 
 # Graph delegated scopes used for Graph calls (single resource).
 _GRAPH_API_SCOPES = ["Policy.Read.All", "ThreatHunting.Read.All"]
+# Domain.Read.All needs admin consent, so it is acquired on its own (silently):
+# a token is only issued when the app registration has admin consent for it.
+_DOMAIN_SCOPES = ["Domain.Read.All"]
 
 
 def build_msal_app(config: Config, cache=None):
@@ -26,11 +29,12 @@ def build_msal_app(config: Config, cache=None):
     )
 
 
-def build_auth_code_flow(config: Config, cache=None) -> dict:
-    """Start the auth-code flow; consent to Graph + ARM at sign-in."""
+def build_auth_code_flow(config: Config, cache=None, scopes=None) -> dict:
+    """Start the auth-code flow. Graph and ARM are different token audiences and
+    AAD issues one token per resource, so each resource is consented in its own
+    sign-in: the default is the Graph scopes, and Azure uses ``[ARM_SCOPE]``."""
     app = build_msal_app(config, cache)
-    # Request Graph scopes plus the ARM scope so the user consents to both now.
-    scopes = list(GRAPH_SCOPES)
+    scopes = list(scopes) if scopes else list(GRAPH_SCOPES)
     return app.initiate_auth_code_flow(scopes, redirect_uri=config.redirect_uri)
 
 
@@ -62,3 +66,7 @@ def graph_token(config: Config, cache) -> tuple[str | None, str]:
 
 def arm_token(config: Config, cache) -> tuple[str | None, str]:
     return _acquire(config, cache, [ARM_SCOPE])
+
+
+def domain_token(config: Config, cache) -> tuple[str | None, str]:
+    return _acquire(config, cache, _DOMAIN_SCOPES)
