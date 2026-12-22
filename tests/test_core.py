@@ -11,7 +11,7 @@ from domainexp.discovery.resolve import classify_ns
 from domainexp.software_filter import web_software_only
 from domainexp.sources.shodan_db import friendly_cpe, software_from_cpes
 from domainexp.model import Bucket, SourceStatus
-from domainexp.pipeline import demo_run, _sources_from_imports, _surface_owned
+from domainexp.pipeline import demo_run, _sources_from_imports, _surface_owned, _shodan_foreign
 from domainexp.sources.azure_ips import fetch_azure_public_ips
 from domainexp.sources.mde import fetch_mde_internet_facing, fetch_mde_software, fetch_mde_vulns
 from domainexp.sources.named_locations import fetch_trusted_named_locations
@@ -182,7 +182,7 @@ def test_demo_run_buckets():
     assert counts["owned_monitored"] == 3
     assert counts["owned_unmonitored"] == 3  # web2 (no MDE) + firewall VM + the api LB front end
     assert counts["external_hoster"] == 3    # app.contoso resolves to three Cloudflare IPs
-    assert counts["unattributed"] == 1
+    assert counts["unattributed"] == 2       # shadow.contoso-labs + the autodiscover M365 endpoint
     assert counts["unresolved"] == 1
 
 
@@ -234,6 +234,40 @@ def test_web_software_only_keeps_servers():
     assert web_software_only(labels) == [
         "Microsoft IIS 10.0", "Apache Tomcat 9.0", "Oracle MySQL 8.0", "Openbsd OpenSSH 9.5"]
     assert web_software_only([]) == []
+
+
+# ── Shodan hostnames: flag a name on a different registrable domain ────────────
+
+def test_shodan_foreign_flags_a_different_domain():
+    apexes = ["contoso.example", "contoso-labs.example"]
+    # A Shodan name on a domain we did not scan is flagged.
+    assert _shodan_foreign(["srv000.oldvendor.example"], apexes) == "oldvendor.example"
+    # A name under a scanned apex is not foreign.
+    assert _shodan_foreign(["shadow.contoso-labs.example"], apexes) == ""
+    assert _shodan_foreign([], apexes) == ""
+
+
+def test_shodan_one_captures_hostnames(monkeypatch):
+    """InternetDB returns a hostnames array — _one must keep it."""
+    import domainexp.sources.shodan_db as sd
+
+    class _Resp:
+        status_code = 200
+        def json(self):
+            return {"ports": [443], "cpes": [], "vulns": [], "tags": [],
+                    "hostnames": ["ka.pvmchina.com"]}
+
+    monkeypatch.setattr(sd.requests, "get", lambda *a, **k: _Resp())
+    out = sd._one("119.15.140.114", timeout=1.0)
+    assert out["hostnames"] == ["ka.pvmchina.com"]
+
+
+def test_demo_surfaces_a_foreign_shodan_hostname():
+    run = demo_run()
+    rec = run.ip_records.get("20.238.191.144")
+    assert rec is not None
+    assert rec.shodan_hostnames == ["srv000.oldvendor.example"]
+    assert rec.shodan_foreign_domain == "oldvendor.example"  # ≠ the scanned apexes
 
 
 def test_parse_azure_reads_owner_and_subscription_name():

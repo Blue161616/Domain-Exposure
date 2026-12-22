@@ -102,11 +102,66 @@ def _any_in(hay: str, needles) -> bool:
     return any(n in low for n in needles)
 
 
-def classify_ownership(rec) -> Ownership:
+# Microsoft 365 service endpoints: the org owns the DNS name but Microsoft runs
+# the service (Exchange Online, Teams, ...). There is no host to patch or to
+# onboard into Defender — so these are Microsoft-managed SaaS, never "unclear".
+_M365_SAAS_DOMAINS = (
+    "outlook.com", "office.com", "office365.com", "microsoftonline.com",
+    "lync.com", "skypeforbusiness.com", "sharepoint.com", "onmicrosoft.com",
+)
+_M365_HOST_LABELS = {
+    "autodiscover": "Exchange Online",
+    "lyncdiscover": "Teams / Skype for Business",
+    "enterpriseregistration": "Entra device registration",
+    "enterpriseenrollment": "Intune enrollment",
+    "msoid": "Microsoft 365 sign-in",
+}
+
+
+def _m365_from_target(name: str) -> str:
+    """Map a CNAME / FQDN that lands in a Microsoft 365 service domain to a
+    service name, or "" when it is not one of them."""
+    n = (name or "").lower().rstrip(".")
+    if not any(n == d or n.endswith("." + d) for d in _M365_SAAS_DOMAINS):
+        return ""
+    if "outlook.com" in n or "office365.com" in n:
+        return "Exchange Online"
+    if "lync.com" in n or "skypeforbusiness.com" in n:
+        return "Teams / Skype for Business"
+    if "sharepoint.com" in n:
+        return "SharePoint Online"
+    return "Microsoft 365"
+
+
+def microsoft365_service(rec, hostnames=None) -> str:
+    """Name of the Microsoft 365 service this endpoint belongs to, or "".
+
+    A CNAME into a Microsoft 365 service domain is definitive. Otherwise a known
+    service hostname (autodiscover, lyncdiscover, ...) resolving onto a
+    Microsoft-owned address — the hostname alone is not enough, since an on-prem
+    'autodiscover' could point anywhere."""
+    names = [h for h in (hostnames or []) if h]
+    for target in [getattr(rec, "cname", "")] + names:
+        svc = _m365_from_target(target)
+        if svc:
+            return svc
+    provider = (rec.asn_provider or "").lower()
+    ms_ip = "microsoft" in provider or "azure" in provider or bool(rec.azure_resource_id)
+    if ms_ip:
+        for h in names:
+            svc = _M365_HOST_LABELS.get(h.lower().split(".")[0])
+            if svc:
+                return svc
+    return ""
+
+
+def classify_ownership(rec, m365: str = "") -> Ownership:
     """Ours (in azure_public_ips or a trusted named location), ownership-unclear
     (a cloud-provider IP not in the imports), or third party (anything else)."""
     if rec.azure_resource_id or rec.named_location:
         return Ownership.OURS
+    if m365:
+        return Ownership.THIRD_PARTY  # Microsoft-managed SaaS — Microsoft runs it
     provider = rec.asn_provider or ""
     if provider:
         if rec.is_cdn:
@@ -117,12 +172,14 @@ def classify_ownership(rec) -> Ownership:
     return Ownership.THIRD_PARTY  # outside the imports, hoster unknown
 
 
-def classify_asset_type(rec, hostnames=None):
+def classify_asset_type(rec, hostnames=None, m365: str = ""):
     """Return (AssetType, confidence, evidence). Confidence is high/medium/low.
 
     Order is most-reliable evidence first. A web banner or a hostname pattern is
     only a hint and never raises confidence above low."""
     hostnames = hostnames or []
+    if m365:
+        return AssetType.PAAS, "high", f"Microsoft-managed SaaS — {m365}"
     pub = (rec.azure_image_publisher or "")
     os_type = (rec.azure_os_type or "").strip().lower()
 
@@ -175,10 +232,12 @@ def classify_asset_type(rec, hostnames=None):
     return AssetType.UNKNOWN, "low", "no reliable type evidence"
 
 
-def classify_mde(rec, ownership: Ownership, asset_type: AssetType, confidence: str):
+def classify_mde(rec, ownership: Ownership, asset_type: AssetType, confidence: str, m365: str = ""):
     """Return (MdeStatus, reason). Covered demands a confirmed host AND evidence
     that the monitored device really is this exposed asset — a shared NAT IP is
     never enough."""
+    if m365:
+        return MdeStatus.NOT_APPLICABLE, "Microsoft 365 SaaS — Defender for Endpoint not applicable"
     if ownership is Ownership.THIRD_PARTY:
         return MdeStatus.THIRD_PARTY, "third-party address — the hoster is responsible"
     if ownership is Ownership.UNCLEAR:
@@ -222,10 +281,12 @@ def evaluate_backends(rec, monitored_devices) -> list[dict]:
 
 def apply_exposure(rec, hostnames=None, monitored_devices=None) -> None:
     """Set the three Phase 2 fields (and backend evaluations) on an IpRecord."""
-    ownership = classify_ownership(rec)
-    asset_type, confidence, evidence = classify_asset_type(rec, hostnames)
-    mde_status, mde_reason = classify_mde(rec, ownership, asset_type, confidence)
+    m365 = microsoft365_service(rec, hostnames)
+    ownership = classify_ownership(rec, m365)
+    asset_type, confidence, evidence = classify_asset_type(rec, hostnames, m365)
+    mde_status, mde_reason = classify_mde(rec, ownership, asset_type, confidence, m365)
 
+    rec.saas_service = m365
     rec.ownership = ownership.value
     rec.ownership_label = ownership.label
     rec.asset_type = asset_type.value

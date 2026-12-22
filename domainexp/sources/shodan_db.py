@@ -70,7 +70,7 @@ def _one(ip: str, timeout: float) -> dict | None:
     except requests.RequestException:
         return None
     if r.status_code == 404:  # Shodan has never seen this IP
-        return {"ports": [], "software": [], "vulns": [], "tags": []}
+        return {"ports": [], "software": [], "vulns": [], "tags": [], "hostnames": []}
     if r.status_code != 200:
         return None
     try:
@@ -82,6 +82,7 @@ def _one(ip: str, timeout: float) -> dict | None:
         "software": software_from_cpes(d.get("cpes", [])),
         "vulns": sorted(d.get("vulns", []) or []),
         "tags": sorted(d.get("tags", []) or []),
+        "hostnames": sorted(d.get("hostnames", []) or []),
     }
 
 

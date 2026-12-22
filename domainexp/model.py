@@ -91,6 +91,8 @@ class IpRecord:
     ports: list[int] = field(default_factory=list)
     software: list[str] = field(default_factory=list)
     vulns: list[str] = field(default_factory=list)
+    shodan_hostnames: list[str] = field(default_factory=list)  # names Shodan has for this IP
+    shodan_foreign_domain: str = ""  # a Shodan hostname on a different registrable domain than scanned
     bucket: Bucket = Bucket.UNATTRIBUTED
     notes: list[str] = field(default_factory=list)
     # Phase 2 — three separate, evidence-based fields (set by exposure.apply_exposure)
@@ -103,6 +105,7 @@ class IpRecord:
     mde_status: str = "identify_first"   # covered | mde_missing | not_applicable | identify_first | third_party
     mde_status_label: str = "Identify first"
     mde_reason: str = ""
+    saas_service: str = ""  # Microsoft 365 service (Exchange Online, ...) if recognised
     backends: list[dict] = field(default_factory=list)  # WAF/LB backends judged separately
     threats: dict = field(default_factory=dict)  # Phase 4 — profile id → verdict result
 

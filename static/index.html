@@ -272,6 +272,10 @@
   #search:focus { outline: none; border-color: var(--accent); }
   #filterstatus a { color: #58a6ff; cursor: pointer; }
   .info { color: var(--muted); cursor: help; font-size: 11px; }
+  .shodan-host { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .shodan-host.foreign { color: #fbbf24; }
+  .shodan-host .fbadge { color: var(--ink); background: var(--b-ou); padding: 0 5px;
+    border-radius: 4px; font-size: 9px; font-weight: 700; margin-left: 2px; }
   @keyframes dxflash {
     0%, 100% { box-shadow: 0 0 0 0 rgba(63,169,255,0); border-color: var(--border); }
     25%, 75% { box-shadow: 0 0 0 4px rgba(63,169,255,.5), 0 0 22px rgba(63,169,255,.55); border-color: var(--accent); }
@@ -934,10 +938,25 @@ function buildAssets() {
 function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
 
 function hostedAt(rec) {
+  if (rec.saas_service) return rec.saas_service === "Microsoft 365" ? "Microsoft 365" : "Microsoft 365 · " + rec.saas_service;
   if (rec.azure_resource_id || /azure|microsoft/i.test(rec.asn_provider || "")) return "Microsoft Azure";
   if (rec.asn_provider) return rec.asn_provider;
   if (rec.geo_org) return rec.geo_org;
   return "unknown";
+}
+// Shodan's own hostname(s) for the IPs — surfaced because our DNS discovery may
+// find none. A name on a different registrable domain than we scanned is
+// highlighted: it ties the IP to another domain (shared infra, or a stale record).
+function shodanHostLine(a) {
+  const names = [...new Set(a.ips.flatMap(r => r.shodan_hostnames || []))];
+  if (!names.length) return "";
+  const foreign = [...new Set(a.ips.map(r => r.shodan_foreign_domain).filter(Boolean))];
+  const shown = names.slice(0, 2).map(esc).join(", ") + (names.length > 2 ? ` +${names.length - 2}` : "");
+  if (foreign.length) {
+    const t = `Shodan ties this IP to ${foreign.join(", ")} — a different domain than scanned`;
+    return `<div class="shodan-host foreign" title="${esc(t)}">⬡ ${shown} <span class="fbadge">≠ scanned</span></div>`;
+  }
+  return `<div class="shodan-host" title="Shodan hostname for this IP (Shodan InternetDB)">⬡ ${shown}</div>`;
 }
 function serverHostCell(a) {
   // Who runs the server/IP — plus, for your own Azure resources, the owner tag
@@ -1330,7 +1349,7 @@ function renderTable() {
     shown++;
     const notes = [...new Set(a.ips.flatMap(r => r.notes || []))].join(" · ");
     const info = notes ? ` <span class="info" title="${notes.replace(/"/g, "&quot;")}">ⓘ</span>` : "";
-    const host = pill + (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info;
+    const host = pill + (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info + shodanHostLine(a);
     rows.push(`<tr><td>${host}</td><td>${ipCell(a)}</td>
       <td>${ownershipCell(a)}</td><td>${typeCell(a)}</td><td>${dnsCell(a)}</td>
       <td>${mdeCell(a)}</td><td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);

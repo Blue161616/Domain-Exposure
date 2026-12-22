@@ -5,6 +5,7 @@ from __future__ import annotations
 from domainexp.exposure import (
     Ownership, AssetType, MdeStatus,
     apply_exposure, classify_ownership, classify_asset_type, classify_mde,
+    microsoft365_service,
 )
 from domainexp.model import IpRecord
 from domainexp.pipeline import demo_run
@@ -101,6 +102,35 @@ def test_covered_requires_host_evidence():
     assert rec.mde_status == MdeStatus.COVERED.value
 
 
+# ── Microsoft 365 service endpoints: Microsoft-managed SaaS, not "unclear" ────
+
+def test_autodiscover_on_microsoft_ip_is_exchange_online():
+    # autodiscover.<domain> on a Microsoft address → Exchange Online, not "unclear".
+    rec = _rec(asn_provider="Microsoft Azure")
+    assert microsoft365_service(rec, ["autodiscover.contoso.example"]) == "Exchange Online"
+    apply_exposure(rec, hostnames=["autodiscover.contoso.example"])
+    assert rec.saas_service == "Exchange Online"
+    assert rec.ownership == Ownership.THIRD_PARTY.value            # Microsoft runs it
+    assert rec.ownership != Ownership.UNCLEAR.value                # the point of the fix
+    assert rec.asset_type == AssetType.PAAS.value
+    assert rec.asset_type_confidence == "high"
+    assert rec.mde_status == MdeStatus.NOT_APPLICABLE.value        # SaaS — no host to onboard
+
+
+def test_cname_into_m365_domain_is_definitive():
+    # A CNAME to outlook.com wins even without a Microsoft-classified IP.
+    rec = _rec(cname="contoso-com.mail.protection.outlook.com")
+    assert microsoft365_service(rec, ["mail.contoso.example"]) == "Exchange Online"
+
+
+def test_autodiscover_off_microsoft_ip_is_not_m365():
+    # An on-prem 'autodiscover' on a non-Microsoft IP must NOT be called M365.
+    rec = _rec(asn_provider="Some ISP")
+    assert microsoft365_service(rec, ["autodiscover.contoso.example"]) == ""
+    apply_exposure(rec, hostnames=["autodiscover.contoso.example"])
+    assert rec.saas_service == ""
+
+
 # ── demo integration: every MDE status present, and a dangling CNAME ──────────
 
 def test_demo_shows_all_statuses_and_dangling():
@@ -111,3 +141,12 @@ def test_demo_shows_all_statuses_and_dangling():
     # The WAF front end is N/A with per-backend evaluation.
     waf = next(r for r in run.ip_records.values() if r.asset_type == "waf_lb" and r.ownership == "ours")
     assert waf.mde_status == "not_applicable" and waf.backends
+
+
+def test_demo_has_a_microsoft365_asset():
+    run = demo_run()
+    m365 = next((r for r in run.ip_records.values() if r.saas_service), None)
+    assert m365 is not None
+    assert m365.saas_service == "Exchange Online"
+    assert m365.asset_type == AssetType.PAAS.value
+    assert m365.mde_status == MdeStatus.NOT_APPLICABLE.value
