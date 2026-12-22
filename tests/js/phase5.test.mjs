@@ -26,6 +26,16 @@ const api = new Function(
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5 };`
 )();
 
+// ownershipCell sits just before the Phase 5 block; extract it on its own, with
+// a plain esc() stub (the real esc lives further down the page).
+const ownSrc = html.slice(html.indexOf("const OWN_PRIORITY"), html.indexOf("function typeCell"));
+const ownApi = new Function(
+  `function esc(s){return String(s==null?"":s);}
+   function hostedAt(r){return (r&&r.asn_provider)||"";}
+   ${ownSrc}
+   return { ownershipCell };`
+)();
+
 // ── synthetic fixtures ──────────────────────────────────────────────────────
 const verdict = (v, over = {}) => ({ verdict: v, label: v, evidence: `ev-${v}`, exploited: false, cve: "", ...over });
 function ip(over = {}) {
@@ -140,6 +150,26 @@ test("matrix: groups cover every asset and no software means unknown, not clear"
   assert.equal(m.noInventory, 1);
   assert.equal(api.mdeMatch5(assets[3], "uncovered"), true);
   assert.equal(api.mdeMatch5(assets[0], "uncovered"), false);
+});
+
+test("ownership: an on-prem 'ours' asset shows its trusted named location", () => {
+  const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Ours",
+    named_location: "HQ Milan", azure_owner_tag: "", azure_subscription_name: "" }] };
+  const out = ownApi.ownershipCell(onprem);
+  assert.match(out, /own-ours/);
+  assert.match(out, /Trusted location · HQ Milan/);
+
+  // An Azure owner tag is more specific and still wins over the location.
+  const azure = { host: "h", ips: [{ ownership: "ours", ownership_label: "Ours",
+    azure_resource_id: "pip", azure_owner_tag: "web-team", named_location: "HQ Milan" }] };
+  const az = ownApi.ownershipCell(azure);
+  assert.match(az, /web-team/);
+  assert.doesNotMatch(az, /Trusted location/);
+
+  // A third party never gets the location label (it isn't ours).
+  const tp = { host: "h", ips: [{ ownership: "third_party", ownership_label: "Third party",
+    named_location: "", asn_provider: "Cloudflare" }] };
+  assert.doesNotMatch(ownApi.ownershipCell(tp), /Trusted location/);
 });
 
 test("matrix: a Microsoft 365 endpoint lands in its own column, not Partner", () => {
