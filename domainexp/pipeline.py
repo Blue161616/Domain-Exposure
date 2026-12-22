@@ -29,7 +29,7 @@ from .imports import (
 )
 from .model import Bucket, HostRecord, Run, SourceResult, SourceStatus
 from .sources.azure_ips import fetch_azure_public_ips
-from .sources.mde import fetch_mde_internet_facing, fetch_mde_software
+from .sources.mde import fetch_mde_internet_facing, fetch_mde_software, fetch_mde_vulns
 from .sources.named_locations import fetch_trusted_named_locations
 from .sources.shodan_db import enrich as shodan_enrich
 
@@ -256,11 +256,21 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
             azure_map, mde_map, nl_ranges, results = _sources_from_imports(imports)
             software_map = parse_defender_software(imports.get("defender_software", ""))
             vuln_map = parse_defender_vulnerabilities(imports.get("defender_vulns", ""))
+            vuln_present = bool((imports.get("defender_vulns") or "").strip())
         else:
             run.source_mode = "live" if (tokens.graph or tokens.arm) else "public"
             azure_map, mde_map, nl_ranges, results = _fetch_sources(config, tokens)
-            software_map, _ = fetch_mde_software(tokens.graph) if tokens.graph else ({}, None)
-            vuln_map = {}  # live TVM-vulnerabilities pull not wired yet; import path carries it
+            # Software inventory and known CVEs both come from Defender advanced
+            # hunting (needs Defender Vulnerability Management). Surface their
+            # source results so the UI shows they ran — or why they could not.
+            software_map, sw_res = fetch_mde_software(tokens.graph) if tokens.graph else ({}, None)
+            vuln_map, vuln_res = fetch_mde_vulns(tokens.graph) if tokens.graph else ({}, None)
+            for r in (sw_res, vuln_res):
+                if r is not None:
+                    results.append(r)
+            # A successful hunting query — even with zero rows — means Defender
+            # vulnerability data is available, so "patched" can be asserted.
+            vuln_present = vuln_res is not None and vuln_res.status == SourceStatus.OK
         run.sources = results
         trusted_nets = build_trusted_networks(nl_ranges)
         for ip in sorted(all_ips):
@@ -286,7 +296,7 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         _attach_shodan(run.ip_records)
         # Evaluate threats on the full software list — the web-only filter below
         # drops back-end software like PHP that a version-branch check needs.
-        _apply_threats(run, vuln_data_present=bool(imports and imports.get("defender_vulns")))
+        _apply_threats(run, vuln_data_present=vuln_present)
         _filter_web_software(run.ip_records)
         _apply_exposure(run, mde_map, software_map, vuln_map)
         _flag_dangling(run.hosts)

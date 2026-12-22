@@ -13,7 +13,7 @@ from domainexp.sources.shodan_db import friendly_cpe, software_from_cpes
 from domainexp.model import Bucket, SourceStatus
 from domainexp.pipeline import demo_run, _sources_from_imports, _surface_owned
 from domainexp.sources.azure_ips import fetch_azure_public_ips
-from domainexp.sources.mde import fetch_mde_internet_facing
+from domainexp.sources.mde import fetch_mde_internet_facing, fetch_mde_software, fetch_mde_vulns
 from domainexp.sources.named_locations import fetch_trusted_named_locations
 
 
@@ -134,10 +134,41 @@ def test_sources_from_imports():
 # ── sources: not-authorised path (no token, no network) ──────────────────────
 
 def test_sources_not_authorised_without_token():
-    for fetch in (fetch_azure_public_ips, fetch_mde_internet_facing, fetch_trusted_named_locations):
+    for fetch in (fetch_azure_public_ips, fetch_mde_internet_facing, fetch_mde_software,
+                  fetch_mde_vulns, fetch_trusted_named_locations):
         data, res = fetch(None)
         assert res.status == SourceStatus.NOT_AUTHORISED
         assert not data
+
+
+def test_fetch_mde_vulns_matches_import_shape(monkeypatch):
+    """The live TVM-vulnerabilities pull must feed the threat engine the same
+    shape as the CSV import, so a signed-in run and an imported run agree."""
+    import domainexp.sources.mde as mde_mod
+    from domainexp.imports import parse_defender_vulnerabilities
+
+    row = {
+        "DeviceName": "EDGE01", "CveId": "CVE-2026-105519",
+        "SoftwareVendor": "microsoft", "SoftwareName": "IIS",
+        "SoftwareVersion": "10.0.19041", "VulnerabilitySeverityLevel": "Critical",
+    }
+
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {"results": [row]}
+
+    monkeypatch.setattr(mde_mod.requests, "post", lambda *a, **k: _Resp())
+    live, res = mde_mod.fetch_mde_vulns("token")
+    assert res.status == SourceStatus.OK
+
+    imported = parse_defender_vulnerabilities(
+        "DeviceName,CveId,SoftwareVendor,SoftwareName,SoftwareVersion,VulnerabilitySeverityLevel\n"
+        "EDGE01,CVE-2026-105519,microsoft,IIS,10.0.19041,Critical\n"
+    )
+    assert live == imported
+    assert live["edge01"][0]["cve"] == "CVE-2026-105519"
 
 
 # ── demo run ─────────────────────────────────────────────────────────────────
