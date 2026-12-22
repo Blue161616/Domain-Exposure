@@ -43,6 +43,10 @@ class SourceResult:
     reason: str = ""
     count: int = 0
     fetched_at: float = field(default_factory=time.time)
+    # Fields the richer export carries that this upload did not (older export, or
+    # the portal "Export to CSV" that omits them). Named so the UI can say which
+    # signal is unavailable rather than silently treating absent as empty/safe.
+    missing_fields: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -59,10 +63,19 @@ class IpRecord:
     azure_subscription: str = ""  # subscription GUID
     azure_subscription_name: str = ""  # friendly subscription name (not the GUID)
     azure_owner_tag: str = ""  # Azure resource 'owner' tag, if set
+    azure_resource_group: str = ""  # resource group of the public-IP resource
+    azure_attached_to: str = ""  # resource the public IP is attached to (NIC/LB/AppGW/…)
+    azure_vm_name: str = ""  # VM behind the public IP, when it attaches to one
+    azure_os_type: str = ""  # VM OS type from the image (Windows / Linux)
+    azure_image_publisher: str = ""  # VM image publisher (e.g. MicrosoftWindowsServer)
+    azure_backend_hosts: list[str] = field(default_factory=list)  # LB/AppGW backend targets
     mde_device: str = ""  # device DNS name if an MDE internet-facing device sits here
+    mde_device_id: str = ""  # Defender DeviceId (stable identifier)
+    mde_device_type: str = ""  # server / workstation / network device / …
     mde_onboarding: str = ""
     mde_os: str = ""  # OS from Defender (passive — only for monitored devices)
     mde_software: list[str] = field(default_factory=list)  # Defender TVM inventory
+    mde_vulns: list[dict] = field(default_factory=list)  # Defender TVM known CVEs on the device
     named_location: str = ""  # trusted named-location display name
     asn_provider: str = ""  # known hoster/CDN name, if classified
     is_cdn: bool = False

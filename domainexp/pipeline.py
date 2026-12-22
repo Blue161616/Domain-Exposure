@@ -21,7 +21,10 @@ from .discovery.apex import (
 from .discovery.resolve import dns_provider, resolve_host
 from .discovery.subfinder import run_subfinder
 from .geo import geolocate
-from .imports import parse_azure, parse_defender, parse_defender_software, parse_entra
+from .imports import (
+    parse_azure, parse_defender, parse_defender_software,
+    parse_defender_vulnerabilities, parse_entra,
+)
 from .model import Bucket, HostRecord, Run, SourceResult, SourceStatus
 from .sources.azure_ips import fetch_azure_public_ips
 from .sources.mde import fetch_mde_internet_facing, fetch_mde_software
@@ -206,14 +209,16 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
             run.source_mode = "import"
             azure_map, mde_map, nl_ranges, results = _sources_from_imports(imports)
             software_map = parse_defender_software(imports.get("defender_software", ""))
+            vuln_map = parse_defender_vulnerabilities(imports.get("defender_vulns", ""))
         else:
             run.source_mode = "live" if (tokens.graph or tokens.arm) else "public"
             azure_map, mde_map, nl_ranges, results = _fetch_sources(config, tokens)
             software_map, _ = fetch_mde_software(tokens.graph) if tokens.graph else ({}, None)
+            vuln_map = {}  # live TVM-vulnerabilities pull not wired yet; import path carries it
         run.sources = results
         trusted_nets = build_trusted_networks(nl_ranges)
         for ip in sorted(all_ips):
-            run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
+            run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map)
         # Owned IPs (Azure public IPs, Defender devices) that no discovered
         # hostname resolves to still belong in the picture — show them too.
         # Azure public IPs are allocated resources, so surface them all. For
@@ -227,7 +232,7 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
                 continue
             if not _surface_owned(ip, azure_map, mde_map):
                 continue
-            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map)
+            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map)
             rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
             run.ip_records[ip] = rec
         _attach_geo(run.ip_records)
@@ -251,16 +256,34 @@ def demo_run() -> Run:
     run.apexes = ["contoso.example", "contoso-labs.example"]
 
     azure_map = {
-        "20.50.1.10": {"name": "www-pip", "subscription": "0000-demo", "subscription_name": "Production", "owner_tag": ""},
-        "20.50.1.20": {"name": "api-pip", "subscription": "0000-demo", "subscription_name": "Production", "owner_tag": "api-team"},
+        "20.50.1.10": {"name": "www-pip", "subscription": "0000-demo", "subscription_name": "Production",
+                       "owner_tag": "", "resource_group": "rg-web-prod", "associated": "WWW-EDGE01-nic",
+                       "vm_name": "WWW-EDGE01", "os_type": "Windows", "image_publisher": "MicrosoftWindowsServer"},
+        "20.50.1.20": {"name": "api-pip", "subscription": "0000-demo", "subscription_name": "Production",
+                       "owner_tag": "api-team", "resource_group": "rg-api-prod", "associated": "api-lb",
+                       "backend_hosts": ["api-vmss-0", "api-vmss-1"]},
         # An Azure public IP that no discovered hostname resolves to — surfaces as
         # its own asset, with a real owner tag instead of a subscription GUID.
         "20.238.191.144": {"name": "srv000-ip", "subscription": "1111-demo",
-                           "subscription_name": "Visual Studio Enterprise", "owner_tag": "platform-team"},
+                           "subscription_name": "Visual Studio Enterprise", "owner_tag": "platform-team",
+                           "resource_group": "rg-legacy", "associated": "SRV000-nic", "vm_name": "SRV000",
+                           "os_type": "Windows", "image_publisher": "MicrosoftWindowsServer"},
     }
     mde_map = {
-        "20.50.1.10": {"device": "WWW-EDGE01", "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022"},
-        "20.238.191.144": {"device": "SRV000", "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2016"},
+        "20.50.1.10": {"device": "WWW-EDGE01", "device_id": "d0000000edge01", "device_type": "Server",
+                       "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022"},
+        "20.238.191.144": {"device": "SRV000", "device_id": "d0000000srv000", "device_type": "Server",
+                           "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2016"},
+    }
+    vuln_map = {
+        "www-edge01": [
+            {"cve": "CVE-2026-105519", "software": "Internet Information Services",
+             "version": "10.0.19041", "severity": "Critical"},
+        ],
+        "srv000": [
+            {"cve": "CVE-2026-105519", "software": "Internet Information Services",
+             "version": "10.0.14393", "severity": "Critical"},
+        ],
     }
     trusted_nets = build_trusted_networks([("198.51.100.0/24", "HQ Amsterdam")])
 
@@ -281,11 +304,11 @@ def demo_run() -> Run:
                                     dns_provider=demo_dns.get(registrable_domain(host), "")))
         all_ips.update(ips)
     for ip in sorted(all_ips):
-        run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+        run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map)
     # Owned IPs with no discovered hostname still appear, as their own asset.
     for ip in sorted(set(azure_map) | set(mde_map)):
         if ip not in run.ip_records:
-            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets)
+            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map)
             rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
             run.ip_records[ip] = rec
 

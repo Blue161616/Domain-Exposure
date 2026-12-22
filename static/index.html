@@ -94,6 +94,8 @@
   .src .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .d-ok { background: var(--b-om); } .d-na { background: var(--b-ou); } .d-err { background: var(--b-un); }
   .d-skip { background: var(--b-nr); }
+  .src .miss { color: #d29922; }
+  .src .age { color: #6e7681; }
   table { width: 100%; border-collapse: collapse;
     background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
     border-radius: 14px; overflow: hidden; }
@@ -246,6 +248,16 @@
         <p class="note">Installed software per device (needs Defender Vulnerability Management) — shown against monitored IPs.</p>
         <textarea id="defender-sw-csv" placeholder="…or paste the software-inventory CSV here"></textarea>
         <div class="state" id="state-defender-sw"></div>
+        <div class="row" style="margin-top:10px">
+          <input type="file" accept=".csv,text/csv" id="defender-vuln-file" />
+          <button class="ghost sm" onclick="copySnip('mde_vuln_kql')">⧉ Copy KQL</button>
+          <button class="ghost sm" onclick="toggleSnip('mde_vuln_kql')">Show KQL</button>
+          <span class="opt">known CVEs — optional</span>
+        </div>
+        <pre class="snip hidden" id="snip-mde_vuln_kql"></pre>
+        <p class="note">Defender-asserted CVEs per device (<code>DeviceTvmSoftwareVulnerabilities</code>) — shown against monitored IPs, separate from the external Shodan view.</p>
+        <textarea id="defender-vuln-csv" placeholder="…or paste the vulnerabilities CSV here"></textarea>
+        <div class="state" id="state-defender-vuln"></div>
       </div>
 
       <div class="panel fill">
@@ -440,20 +452,36 @@ async function loadSnippets() {
 function toggleSnip(k) { document.getElementById("snip-" + k).classList.toggle("hidden"); }
 function copySnip(k) { navigator.clipboard && navigator.clipboard.writeText(SNIPS[k] || ""); }
 
-function wireFile(fileId, taId, stateId, label) {
+let IMPORT_AGE = {};  // source name → uploaded file's last-modified ms (the export's age)
+function agoLabel(ms) {
+  if (!ms) return "";
+  const d = Date.now() - ms;
+  if (d < 0) return "";
+  const day = 864e5, hr = 36e5, min = 6e4;
+  if (d >= day) return `${Math.round(d / day)}d ago`;
+  if (d >= hr)  return `${Math.round(d / hr)}h ago`;
+  if (d >= min) return `${Math.round(d / min)}m ago`;
+  return "just now";
+}
+function wireFile(fileId, taId, stateId, label, srcName) {
   const f = document.getElementById(fileId), ta = document.getElementById(taId);
   f.addEventListener("change", () => {
     const file = f.files[0]; if (!file) return;
+    if (srcName) IMPORT_AGE[srcName] = file.lastModified || 0;  // the export's own age
     const r = new FileReader();
-    r.onload = () => { ta.value = String(r.result || ""); markState(stateId, ta.value, label); };
+    r.onload = () => { ta.value = String(r.result || ""); markState(stateId, ta.value, label, srcName); };
     r.readAsText(file);
   });
-  ta.addEventListener("input", () => markState(stateId, ta.value, label));
+  ta.addEventListener("input", () => {
+    if (srcName) delete IMPORT_AGE[srcName];  // pasted by hand — age unknown, don't claim one
+    markState(stateId, ta.value, label, srcName);
+  });
 }
-function markState(stateId, text, label) {
+function markState(stateId, text, label, srcName) {
   const el = document.getElementById(stateId);
   const lines = (text.trim() ? text.trim().split(/\r?\n/).length - 1 : 0);
-  el.textContent = text.trim() ? `${label}: ~${Math.max(lines,0)} rows loaded` : "";
+  const age = srcName && IMPORT_AGE[srcName] ? ` · exported ${agoLabel(IMPORT_AGE[srcName])}` : "";
+  el.textContent = text.trim() ? `${label}: ~${Math.max(lines, 0)} rows loaded${age}` : "";
   el.classList.toggle("ok", !!text.trim());
 }
 
@@ -508,6 +536,7 @@ function gatherImports() {
   return {
     defender: document.getElementById("defender-csv").value,
     defender_software: document.getElementById("defender-sw-csv").value,
+    defender_vulns: document.getElementById("defender-vuln-csv").value,
     azure: document.getElementById("azure-csv").value,
     entra: document.getElementById("entra-csv").value,
   };
@@ -622,8 +651,12 @@ async function drawMap() {
 
 function sourceChip(src) {
   const cls = src.status === "ok" ? "d-ok" : src.status === "not_authorised" ? "d-na" : src.status === "skipped" ? "d-skip" : "d-err";
-  const detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
-  return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}</div>`;
+  let detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
+  if (src.status === "ok" && src.missing_fields && src.missing_fields.length) {
+    detail += ` · <span class="miss" title="This export does not carry these columns — update the script to include them">missing: ${src.missing_fields.join(", ")}</span>`;
+  }
+  const age = IMPORT_AGE[src.name] ? ` · <span class="age">exported ${agoLabel(IMPORT_AGE[src.name])}</span>` : "";
+  return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}${age}</div>`;
 }
 async function loadLiveSources() {
   const box = document.getElementById("live-sources");
@@ -868,10 +901,11 @@ document.getElementById("demo").onclick = () => scan("demo");
 document.getElementById("url").addEventListener("change", updateScanEnabled);
 document.getElementById("domains-txt").addEventListener("input", e => setDomains(parseDomainsText(e.target.value)));
 document.getElementById("export").onclick = () => { if (RUN) location.href = `/api/scan/${RUN.id}/export`; };
-wireFile("defender-file", "defender-csv", "state-defender", "Defender");
-wireFile("defender-sw-file", "defender-sw-csv", "state-defender-sw", "Software");
-wireFile("azure-file", "azure-csv", "state-azure", "Azure");
-wireFile("entra-file", "entra-csv", "state-entra", "Entra");
+wireFile("defender-file", "defender-csv", "state-defender", "Defender", "mde_internet_facing");
+wireFile("defender-sw-file", "defender-sw-csv", "state-defender-sw", "Software", "mde_software");
+wireFile("defender-vuln-file", "defender-vuln-csv", "state-defender-vuln", "Vulnerabilities", "mde_vulns");
+wireFile("azure-file", "azure-csv", "state-azure", "Azure", "azure_public_ips");
+wireFile("entra-file", "entra-csv", "state-entra", "Entra", "trusted_named_locations");
 document.getElementById("search").addEventListener("input", e => {
   SEARCH = e.target.value.trim().toLowerCase();
   if (RUN) renderTable();
