@@ -12,13 +12,14 @@ from dataclasses import dataclass
 from .asn import provider_from_owner
 from .software_filter import web_software_only
 from .classify import attribute_ip, build_trusted_networks
+from .exposure import apply_exposure
 from .discovery.apex import (
     crtsh_subdomains,
     discover_apexes,
     hostname_of,
     registrable_domain,
 )
-from .discovery.resolve import dns_provider, resolve_host
+from .discovery.resolve import cname_target, dns_provider, resolve_host
 from .discovery.subfinder import run_subfinder
 from .geo import geolocate
 from .imports import (
@@ -199,6 +200,43 @@ def _surface_owned(ip: str, azure_map: dict, mde_map: dict) -> bool:
     return bool(mde_map.get(ip, {}).get("internet_facing"))
 
 
+def _ip_to_hostnames(hosts) -> dict:
+    """Map each IP to the hostnames that resolve to it (for type hints)."""
+    out: dict[str, list[str]] = {}
+    for h in hosts:
+        for ip in h.ips or []:
+            out.setdefault(ip, []).append(h.hostname)
+    return out
+
+
+def _monitored_device_names(mde_map: dict, software_map: dict, vuln_map: dict) -> set:
+    """Every device name Defender knows — used to judge WAF/LB backends."""
+    names = {v.get("device", "") for v in mde_map.values() if v.get("device")}
+    names |= set(software_map or {})
+    names |= set(vuln_map or {})
+    return {n for n in names if n}
+
+
+def _apply_exposure(run: Run, mde_map: dict, software_map: dict, vuln_map: dict) -> None:
+    """Set ownership / asset type / MDE status on every IP record (Phase 2)."""
+    host_of = _ip_to_hostnames(run.hosts)
+    monitored = _monitored_device_names(mde_map, software_map or {}, vuln_map or {})
+    for ip, rec in run.ip_records.items():
+        apply_exposure(rec, hostnames=host_of.get(ip, []), monitored_devices=monitored)
+
+
+def _flag_dangling(hosts) -> None:
+    """For names with no A/AAAA answer, record a CNAME target and flag a dangling
+    alias (CNAME to a target that no longer resolves — a takeover risk)."""
+    for h in hosts:
+        if h.ips:
+            continue
+        target = cname_target(h.hostname)
+        if target:
+            h.cname = target
+            h.dangling = True  # has a CNAME but no address → the target is dead
+
+
 def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = None) -> Run:
     run = Run(id=new_run_id(), input_url=input_url)
     try:
@@ -239,6 +277,8 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         _apply_geo_provider(run.ip_records)
         _attach_shodan(run.ip_records)
         _filter_web_software(run.ip_records)
+        _apply_exposure(run, mde_map, software_map, vuln_map)
+        _flag_dangling(run.hosts)
         run.status = "done"
     except Exception as exc:  # pragma: no cover - defensive
         run.status = "error"
@@ -262,6 +302,15 @@ def demo_run() -> Run:
         "20.50.1.20": {"name": "api-pip", "subscription": "0000-demo", "subscription_name": "Production",
                        "owner_tag": "api-team", "resource_group": "rg-api-prod", "associated": "api-lb",
                        "backend_hosts": ["api-vmss-0", "api-vmss-1"]},
+        # A confirmed Windows VM that no Defender device sits behind → MDE missing.
+        "20.50.1.30": {"name": "web2-pip", "subscription": "0000-demo", "subscription_name": "Production",
+                       "owner_tag": "web-team", "resource_group": "rg-web-prod", "associated": "WEB02-nic",
+                       "vm_name": "WEB02", "os_type": "Windows", "image_publisher": "MicrosoftWindowsServer"},
+        # A firewall sold as a VM: osType reads Linux, but the image publisher
+        # gives it away → network device, MDE not applicable.
+        "20.50.1.40": {"name": "fw-pip", "subscription": "0000-demo", "subscription_name": "Production",
+                       "owner_tag": "network-team", "resource_group": "rg-edge", "associated": "FGT01-nic",
+                       "vm_name": "FGT01", "os_type": "Linux", "image_publisher": "fortinet"},
         # An Azure public IP that no discovered hostname resolves to — surfaces as
         # its own asset, with a real owner tag instead of a subscription GUID.
         "20.238.191.144": {"name": "srv000-ip", "subscription": "1111-demo",
@@ -271,9 +320,16 @@ def demo_run() -> Run:
     }
     mde_map = {
         "20.50.1.10": {"device": "WWW-EDGE01", "device_id": "d0000000edge01", "device_type": "Server",
-                       "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022"},
+                       "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022",
+                       "internet_facing": True},
+        # A laptop behind the same NAT egress IP as the VPN gateway. Its presence
+        # must NOT mark the gateway "Covered" — host evidence is required.
+        "198.51.100.10": {"device": "LAPTOP-7", "device_id": "d0000000lap07", "device_type": "Workstation",
+                          "onboarding": "Onboarded", "health": "Active", "os": "Windows11",
+                          "internet_facing": False},
         "20.238.191.144": {"device": "SRV000", "device_id": "d0000000srv000", "device_type": "Server",
-                           "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2016"},
+                           "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2016",
+                           "internet_facing": True},
     }
     vuln_map = {
         "www-edge01": [
@@ -289,6 +345,8 @@ def demo_run() -> Run:
 
     hosts = [
         ("www.contoso.example", "subfinder", ["20.50.1.10"]),
+        ("web2.contoso.example", "subfinder", ["20.50.1.30"]),
+        ("fw.contoso.example", "subfinder", ["20.50.1.40"]),
         ("api.contoso.example", "subfinder", ["20.50.1.20"]),
         # One host, several IPs — collapses to a single asset row.
         ("app.contoso.example", "subfinder", ["104.16.5.5", "104.16.5.6", "104.16.5.7"]),
@@ -340,6 +398,11 @@ def demo_run() -> Run:
             rec.vulns = d.get("vulns", [])
             rec.mde_software = d.get("mde_software", [])
     _filter_web_software(run.ip_records)
+    _apply_exposure(run, mde_map, {}, vuln_map)
+    # A dangling alias (CNAME to a decommissioned Azure site) — takeover risk.
+    for h in run.hosts:
+        if h.hostname == "legacy.contoso.example":
+            h.cname, h.dangling = "legacy-app.azurewebsites.net", True
 
     run.sources = [
         SourceResult("azure_public_ips", SourceStatus.OK, count=len(azure_map)),

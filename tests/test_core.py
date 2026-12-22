@@ -146,10 +146,11 @@ def test_demo_run_buckets():
     run = demo_run()
     assert run.status == "done"
     counts = run.summary()["buckets"]
-    assert counts["owned_monitored"] == 2  # www + the orphan Azure/Defender IP (SRV000)
-    assert counts["owned_unmonitored"] == 1
-    assert counts["trusted_perimeter"] == 1
-    assert counts["external_hoster"] == 3  # app.contoso resolves to three Cloudflare IPs
+    # Legacy exposure buckets (Phase 5 retires these in favour of the three
+    # Phase 2 fields). www + SRV000 + the laptop sharing the VPN's egress IP.
+    assert counts["owned_monitored"] == 3
+    assert counts["owned_unmonitored"] == 3  # web2 (no MDE) + firewall VM + the api LB front end
+    assert counts["external_hoster"] == 3    # app.contoso resolves to three Cloudflare IPs
     assert counts["unattributed"] == 1
     assert counts["unresolved"] == 1
 

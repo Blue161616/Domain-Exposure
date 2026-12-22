@@ -1,0 +1,239 @@
+"""Phase 2 — ownership, asset type and MDE status as three separate, honest
+fields, each with its own evidence.
+
+The hard rule throughout: never assert what the data does not show. A shared
+public IP does not prove monitoring; an IIS banner does not prove a VM; a
+hostname is only a hint. "Unknown" is never rendered as safe. These are pure
+functions over an IpRecord, fully unit-testable with no network.
+"""
+from __future__ import annotations
+
+import re
+from enum import Enum
+
+
+class Ownership(str, Enum):
+    OURS = "ours"
+    UNCLEAR = "unclear"
+    THIRD_PARTY = "third_party"
+
+    @property
+    def label(self) -> str:
+        return {
+            Ownership.OURS: "Ours",
+            Ownership.UNCLEAR: "Ownership unclear",
+            Ownership.THIRD_PARTY: "Third party",
+        }[self]
+
+
+class AssetType(str, Enum):
+    WINDOWS_HOST = "windows_host"
+    LINUX_HOST = "linux_host"
+    WAF_LB = "waf_lb"
+    NETWORK_DEVICE = "network_device"
+    PAAS = "paas"
+    UNKNOWN = "unknown"
+
+    @property
+    def label(self) -> str:
+        return {
+            AssetType.WINDOWS_HOST: "Windows host",
+            AssetType.LINUX_HOST: "Linux host",
+            AssetType.WAF_LB: "WAF / load balancer",
+            AssetType.NETWORK_DEVICE: "Network / voice device",
+            AssetType.PAAS: "PaaS",
+            AssetType.UNKNOWN: "Unknown",
+        }[self]
+
+    @property
+    def is_host(self) -> bool:
+        return self in (AssetType.WINDOWS_HOST, AssetType.LINUX_HOST)
+
+
+class MdeStatus(str, Enum):
+    COVERED = "covered"
+    MDE_MISSING = "mde_missing"
+    NOT_APPLICABLE = "not_applicable"
+    IDENTIFY_FIRST = "identify_first"
+    THIRD_PARTY = "third_party"
+
+    @property
+    def label(self) -> str:
+        return {
+            MdeStatus.COVERED: "Covered",
+            MdeStatus.MDE_MISSING: "MDE missing",
+            MdeStatus.NOT_APPLICABLE: "Not applicable",
+            MdeStatus.IDENTIFY_FIRST: "Identify first",
+            MdeStatus.THIRD_PARTY: "Third party",
+        }[self]
+
+
+# Image publishers that mark an Azure VM as a network appliance, not a host.
+# A firewall sold as a VM reports osType=Linux; the publisher is what gives it
+# away, so it is classified as a network device (MDE is not installable on it).
+NETWORK_APPLIANCE_PUBLISHERS = [
+    "fortinet", "palo alto", "paloalto", "checkpoint", "check point", "cisco",
+    "barracuda", "sophos", "f5-networks", "f5networks", "f5 networks", "zscaler",
+    "juniper", "arista", "netgate", "pfsense", "sonicwall", "watchguard",
+    "citrix", "kemptechnologies", "kemp", "a10networks", "a10 networks", "vyos",
+    "checkpointsoftwaretechnologies", "paloaltonetworks",
+]
+
+# Provider names (from asn.py) that mean "a cloud you could own resources in".
+# A non-CDN IP in one of these that is not in the imports is ownership-unclear,
+# not third party — it might be an unimported subscription.
+IAAS_CLOUD_MARKERS = [
+    "azure", "microsoft", "amazon aws", "aws", "google cloud", "oracle",
+    "alibaba", "tencent", "digitalocean", "hetzner", "ovh", "linode",
+]
+
+# Hostname tokens that *hint* at a network/voice device — a low-confidence
+# signal only (an IIS box could be called "gw01"), never proof.
+_NETDEV_HOST_RE = re.compile(
+    r"(?:^|[.\-_])(vpn|sbc|dect|voip|pbx|sip|firewall|fw|gw|gateway|router|rtr|switch)(?:$|[.\-_0-9])",
+    re.I,
+)
+
+_WEB_BANNER_RE = re.compile(r"iis|internet information|nginx|openresty|apache|httpd|tomcat|lighttpd", re.I)
+
+
+def _any_in(hay: str, needles) -> bool:
+    low = (hay or "").lower()
+    return any(n in low for n in needles)
+
+
+def classify_ownership(rec) -> Ownership:
+    """Ours (in azure_public_ips or a trusted named location), ownership-unclear
+    (a cloud-provider IP not in the imports), or third party (anything else)."""
+    if rec.azure_resource_id or rec.named_location:
+        return Ownership.OURS
+    provider = rec.asn_provider or ""
+    if provider:
+        if rec.is_cdn:
+            return Ownership.THIRD_PARTY  # CDN/edge — never an address you own
+        if _any_in(provider, IAAS_CLOUD_MARKERS):
+            return Ownership.UNCLEAR  # could be an unimported subscription
+        return Ownership.THIRD_PARTY
+    return Ownership.THIRD_PARTY  # outside the imports, hoster unknown
+
+
+def classify_asset_type(rec, hostnames=None):
+    """Return (AssetType, confidence, evidence). Confidence is high/medium/low.
+
+    Order is most-reliable evidence first. A web banner or a hostname pattern is
+    only a hint and never raises confidence above low."""
+    hostnames = hostnames or []
+    pub = (rec.azure_image_publisher or "")
+    os_type = (rec.azure_os_type or "").strip().lower()
+
+    # 1. Azure VM image publisher that is a network/firewall appliance.
+    if pub and _any_in(pub, NETWORK_APPLIANCE_PUBLISHERS):
+        return AssetType.NETWORK_DEVICE, "high", f"Azure image publisher '{pub}' — network appliance"
+
+    # 2. Azure public IP with a backend pool → load balancer / app gateway.
+    if rec.azure_backend_hosts:
+        n = len(rec.azure_backend_hosts)
+        return AssetType.WAF_LB, "high", f"Azure public IP with a backend pool ({n} backend{'s' if n != 1 else ''})"
+
+    # 3. Azure VM osType — a real host, high confidence (the IP attaches to it).
+    if os_type in ("windows", "linux"):
+        t = AssetType.WINDOWS_HOST if os_type == "windows" else AssetType.LINUX_HOST
+        vm = f" ({rec.azure_vm_name})" if rec.azure_vm_name else ""
+        return t, "high", f"Azure VM osType {os_type}{vm}"
+
+    # 4. Defender device that Defender flags internet-facing here → host evidence.
+    dtype = (rec.mde_device_type or "").lower()
+    if "network" in dtype:
+        return AssetType.NETWORK_DEVICE, "high", f"Defender DeviceType '{rec.mde_device_type}'"
+    if rec.mde_internet_facing and rec.mde_device and (dtype or rec.mde_os):
+        os_low = (rec.mde_os or "").lower()
+        if "linux" in os_low:
+            return AssetType.LINUX_HOST, "medium", f"Defender internet-facing device, OS {rec.mde_os}"
+        if "windows" in os_low or dtype in ("server", "workstation", "client"):
+            return AssetType.WINDOWS_HOST, "medium", f"Defender internet-facing {rec.mde_device_type or 'device'} ({rec.mde_os or 'OS unknown'})"
+
+    # 5. CDN / edge provider address → effectively a WAF/load balancer tier.
+    if rec.is_cdn and rec.asn_provider:
+        return AssetType.WAF_LB, "medium", f"{rec.asn_provider} edge/CDN address"
+
+    # 6. Our Azure public IP not attached to a VM or a backend pool → likely PaaS
+    #    (App Service and the like expose a public IP with no ipConfiguration).
+    if rec.azure_resource_id and not rec.azure_vm_name and not rec.azure_attached_to:
+        return AssetType.PAAS, "medium", "Azure public IP, not attached to a VM (likely App Service / PaaS)"
+
+    # 7. A web banner suggests a server but does NOT prove a VM — it can be PaaS.
+    banner = next((s for s in (list(rec.mde_software or []) + list(rec.software or []))
+                   if _WEB_BANNER_RE.search(s)), "")
+    if banner:
+        return AssetType.UNKNOWN, "low", f"'{banner}' banner — could be a VM or a PaaS service"
+
+    # 8. Hostname hint only — low confidence.
+    hinted = next((h for h in hostnames if _NETDEV_HOST_RE.search(h or "")), "")
+    if hinted:
+        return AssetType.NETWORK_DEVICE, "low", f"hostname '{hinted}' hints a network/voice device (unconfirmed)"
+
+    return AssetType.UNKNOWN, "low", "no reliable type evidence"
+
+
+def classify_mde(rec, ownership: Ownership, asset_type: AssetType, confidence: str):
+    """Return (MdeStatus, reason). Covered demands a confirmed host AND evidence
+    that the monitored device really is this exposed asset — a shared NAT IP is
+    never enough."""
+    if ownership is Ownership.THIRD_PARTY:
+        return MdeStatus.THIRD_PARTY, "third-party address — the hoster is responsible"
+    if ownership is Ownership.UNCLEAR:
+        return MdeStatus.THIRD_PARTY, "ownership unclear — confirm whether this is yours before judging coverage"
+
+    firm = confidence in ("high", "medium")
+    # Types MDE cannot run on.
+    if firm and asset_type in (AssetType.WAF_LB, AssetType.NETWORK_DEVICE, AssetType.PAAS):
+        return MdeStatus.NOT_APPLICABLE, f"{asset_type.label} — Defender for Endpoint is not installable here"
+
+    # A confirmed Windows/Linux host.
+    if firm and asset_type.is_host:
+        host_evidence = bool(rec.azure_os_type) or bool(rec.mde_internet_facing)
+        if rec.mde_device and host_evidence:
+            return MdeStatus.COVERED, f"matched to {rec.mde_device}"
+        if rec.mde_device and not host_evidence:
+            # A device maps to this IP but only as a shared/egress address.
+            return MdeStatus.IDENTIFY_FIRST, ("a Defender device maps to this IP but only as a shared address; "
+                                              "confirm it is this host before counting it as covered")
+        return MdeStatus.MDE_MISSING, f"ours, confirmed {asset_type.label.lower()}, no Defender device"
+
+    # Ours but the type is not established — never call this MDE missing.
+    return MdeStatus.IDENTIFY_FIRST, "ours, but the asset type is not confirmed — identify it before judging MDE"
+
+
+def evaluate_backends(rec, monitored_devices) -> list[dict]:
+    """For a WAF / load balancer, judge each backend host on its own. A backend
+    is covered when its name matches a monitored device, else MDE is missing."""
+    monitored = {d.lower() for d in (monitored_devices or []) if d}
+    out: list[dict] = []
+    for host in rec.azure_backend_hosts or []:
+        covered = host.lower() in monitored
+        out.append({
+            "host": host,
+            "mde_status": MdeStatus.COVERED.value if covered else MdeStatus.MDE_MISSING.value,
+            "mde_status_label": (MdeStatus.COVERED if covered else MdeStatus.MDE_MISSING).label,
+            "reason": f"matched to {host}" if covered else "no Defender device for this backend",
+        })
+    return out
+
+
+def apply_exposure(rec, hostnames=None, monitored_devices=None) -> None:
+    """Set the three Phase 2 fields (and backend evaluations) on an IpRecord."""
+    ownership = classify_ownership(rec)
+    asset_type, confidence, evidence = classify_asset_type(rec, hostnames)
+    mde_status, mde_reason = classify_mde(rec, ownership, asset_type, confidence)
+
+    rec.ownership = ownership.value
+    rec.ownership_label = ownership.label
+    rec.asset_type = asset_type.value
+    rec.asset_type_label = asset_type.label
+    rec.asset_type_confidence = confidence
+    rec.asset_type_evidence = evidence
+    rec.mde_status = mde_status.value
+    rec.mde_status_label = mde_status.label
+    rec.mde_reason = mde_reason
+    if asset_type is AssetType.WAF_LB and rec.azure_backend_hosts:
+        rec.backends = evaluate_backends(rec, monitored_devices)

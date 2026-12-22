@@ -96,6 +96,27 @@
   .d-skip { background: var(--b-nr); }
   .src .miss { color: #d29922; }
   .src .age { color: #6e7681; }
+  /* Phase 2 — ownership / type / MDE status pills */
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+          border: 1px solid transparent; white-space: nowrap; }
+  .own-ours { background: rgba(46,160,67,.15); color: #3fb950; border-color: rgba(46,160,67,.4); }
+  .own-unclear { background: rgba(210,153,34,.15); color: #d29922; border-color: rgba(210,153,34,.4); }
+  .own-third_party { background: rgba(110,118,129,.15); color: #8b949e; border-color: rgba(110,118,129,.4); }
+  .mde-covered { background: rgba(46,160,67,.15); color: #3fb950; border-color: rgba(46,160,67,.4); }
+  .mde-mde_missing { background: rgba(248,81,73,.15); color: #f85149; border-color: rgba(248,81,73,.45); }
+  .mde-identify_first { background: rgba(210,153,34,.15); color: #d29922; border-color: rgba(210,153,34,.4); }
+  .mde-not_applicable { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
+  .mde-third_party { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
+  .typ { font-size: 12px; } .typ .conf { color: #6e7681; font-size: 10px; margin-left: 4px; }
+  .typ .lowconf { color: #d29922; }
+  .bk { display: block; font-size: 11px; color: #8b949e; margin-top: 3px; }
+  .bk .mde-mde_missing, .bk .mde-covered { font-size: 10px; padding: 1px 6px; }
+  .tabbar { display: flex; gap: 6px; margin: 4px 0 12px; }
+  .tabbar .tb { padding: 6px 14px; border-radius: 8px 8px 0 0; border: 1px solid var(--border); border-bottom: none;
+                background: var(--panel); cursor: pointer; font-size: 13px; color: #8b949e; }
+  .tabbar .tb.on { color: #e6edf3; border-color: var(--accent); background: rgba(31,111,235,.08); }
+  .tabbar .tb .c { color: #6e7681; margin-left: 4px; }
+  .dangling { color: #f85149; font-weight: 600; }
   table { width: 100%; border-collapse: collapse;
     background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
     border-radius: 14px; overflow: hidden; }
@@ -396,7 +417,7 @@ function providerIcon(name) {
   if (!n || n === "unknown") return SERVER_GLYPH;
   return cloudGlyph("#8b95a5");
 }
-let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [];
+let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "import", SNIPS = {}, DOMAINS = [], TAB = "inventory";
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
 function normDomain(s) {
@@ -592,7 +613,12 @@ function render() {
   renderTable();
   drawMap();
 }
-function setFilter(k) { FILTER = (FILTER === k) ? null : k; render(); }
+function setFilter(k) {
+  if (k === "unresolved") { TAB = "unresolved"; FILTER = null; render(); return; }
+  TAB = "inventory";
+  FILTER = (FILTER === k) ? null : k;
+  render();
+}
 function hostsFor(ip) { return RUN.hosts.filter(h => (h.ips||[]).includes(ip)).map(h => h.hostname); }
 
 let _world = null, _worldFailed = false;
@@ -714,6 +740,50 @@ function monitoredCell(a) {
     .map(r => `✓ ${r.mde_device}${r.mde_os ? ` · <span class="note">${r.mde_os}</span>` : ""}`))];
   return devs.length ? devs.join("<br>") : '<span class="muted">no</span>';
 }
+// ── Phase 2 cells: one aggregated status per asset, most-actionable first ─────
+const OWN_PRIORITY = ["ours", "unclear", "third_party"];
+const MDE_PRIORITY = ["mde_missing", "identify_first", "covered", "not_applicable", "third_party"];
+function _pick(values, order) {
+  for (const k of order) if (values.includes(k)) return k;
+  return values[0] || "";
+}
+function ownershipCell(a) {
+  const own = _pick(a.ips.map(r => r.ownership), OWN_PRIORITY);
+  const label = (a.ips.find(r => r.ownership === own) || {}).ownership_label || own;
+  let detail = "";
+  if (own === "ours") {
+    const tags = [...new Set(a.ips.map(r => r.azure_owner_tag || r.azure_subscription_name).filter(Boolean))];
+    detail = tags.length ? `<div class="bk">${tags.join(", ")}</div>` : "";
+  } else {
+    const hosters = [...new Set(a.ips.map(hostedAt).filter(x => x && x !== "unknown"))];
+    detail = hosters.length ? `<div class="bk">${hosters.join(" · ")}</div>` : "";
+  }
+  return `<span class="pill own-${own}">${label}</span>${detail}`;
+}
+function typeCell(a) {
+  const seen = new Map();
+  a.ips.forEach(r => { if (!seen.has(r.asset_type)) seen.set(r.asset_type, r); });
+  return [...seen.values()].map(r => {
+    const conf = r.asset_type_confidence === "low" ? '<span class="conf lowconf">low confidence</span>'
+               : `<span class="conf">${r.asset_type_confidence}</span>`;
+    const ev = (r.asset_type_evidence || "").replace(/"/g, "&quot;");
+    return `<span class="typ" title="${ev}">${r.asset_type_label}${conf}</span>`;
+  }).join("<br>");
+}
+function mdeCell(a) {
+  const st = _pick(a.ips.map(r => r.mde_status), MDE_PRIORITY);
+  const rec = a.ips.find(r => r.mde_status === st) || a.ips[0] || {};
+  const label = rec.mde_status_label || st;
+  const reason = (rec.mde_reason || "").replace(/"/g, "&quot;");
+  let html = `<span class="pill mde-${st}" title="${reason}">${label}</span>`;
+  if (st === "covered" && rec.mde_device) html += `<div class="bk">✓ ${rec.mde_device}</div>`;
+  // WAF/LB backends are judged on their own.
+  const backends = a.ips.flatMap(r => r.backends || []);
+  backends.forEach(b => {
+    html += `<span class="bk">↳ ${b.host}: <span class="pill mde-${b.mde_status}">${b.mde_status_label}</span></span>`;
+  });
+  return html;
+}
 function assetSoftwareCell(a) {
   const mde = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
   const ext = [...new Set(a.ips.flatMap(r => r.software || []))];
@@ -831,7 +901,36 @@ function ipCell(a) {
   return `<details class="ipx"><summary><code>${ips[0]}</code> <span class="ipmore">+${ips.length - 1}</span></summary>${rest}</details>`;
 }
 
+function tabBar() {
+  const un = RUN.hosts.filter(h => !(h.ips || []).length).length;
+  const dangling = RUN.hosts.filter(h => h.dangling).length;
+  const warn = dangling ? ` <span class="dangling" title="${dangling} dangling CNAME(s) — takeover risk">⚠</span>` : "";
+  return `<div class="tabbar">
+    <div class="tb ${TAB === 'inventory' ? 'on' : ''}" onclick="setTab('inventory')">Inventory</div>
+    <div class="tb ${TAB === 'unresolved' ? 'on' : ''}" onclick="setTab('unresolved')">Unresolved<span class="c">${un}</span>${warn}</div>
+  </div>`;
+}
+function renderUnresolved() {
+  const rows = [];
+  let shown = 0;
+  RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
+    if (SEARCH && !searchHit(h.hostname.toLowerCase(), SEARCH)) return;
+    shown++;
+    const flag = h.dangling
+      ? '<span class="dangling" title="CNAME points to a target that no longer resolves — subdomain-takeover risk">⚠ dangling CNAME</span>'
+      : '<span class="muted">no A/AAAA record</span>';
+    const cname = h.cname ? `<code>${h.cname}</code>` : '<span class="muted">—</span>';
+    rows.push(`<tr><td>${h.hostname}</td><td>${cname}</td><td>${flag}</td><td class="muted">${h.discovered_via}</td></tr>`);
+  });
+  const body = rows.length ? rows.join("") : '<tr><td colspan="4" class="empty">No unresolved names.</td></tr>';
+  updateFilterStatus(shown, "name");
+  return `<table><thead><tr><th>Name</th><th>CNAME target</th><th>Status</th><th>Found via</th></tr></thead><tbody>${body}</tbody></table>`;
+}
 function renderTable() {
+  if (TAB === "unresolved") {
+    document.getElementById("result").innerHTML = tabBar() + renderUnresolved();
+    return;
+  }
   const rows = [];
   let shown = 0;
   const checkOn = !!CHECK;
@@ -851,24 +950,15 @@ function renderTable() {
     const info = notes ? ` <span class="info" title="${notes.replace(/"/g, "&quot;")}">ⓘ</span>` : "";
     const host = pill + (a.host ? a.host : '<span class="muted">— (no hostname)</span>') + info;
     rows.push(`<tr><td>${host}</td><td>${ipCell(a)}</td>
-      <td>${serverHostCell(a)}</td><td>${dnsCell(a)}</td><td>${monitoredCell(a)}</td>
-      <td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);
+      <td>${ownershipCell(a)}</td><td>${typeCell(a)}</td><td>${dnsCell(a)}</td>
+      <td>${mdeCell(a)}</td><td class="sw-cell">${assetSoftwareCell(a)}</td></tr>`);
   });
-  // Unresolved names (no DNS answer) are not web exposure; keep them out of the
-  // main inventory and show them only when the Unresolved tile is selected.
-  if (FILTER === "unresolved") {
-    RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
-      if (SEARCH && !searchHit(h.hostname.toLowerCase(), SEARCH)) return;
-      shown++;
-      rows.push(`<tr><td>${h.hostname} <span class="info" title="no A/AAAA record (${h.discovered_via})">ⓘ</span></td>
-        <td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>
-        <td class="muted">—</td><td class="muted">—</td></tr>`);
-    });
-  }
-  const body = rows.length ? rows.join("") : `<tr><td colspan="6" class="empty">No assets match.</td></tr>`;
-  document.getElementById("result").innerHTML = `<table><thead><tr>
-    <th>Asset</th><th>IP addresses</th><th title="Who runs the server / IP network">Hosting</th>
-    <th title="DNS operator, from the authoritative nameservers">DNS</th><th>Monitoring</th>
+  const body = rows.length ? rows.join("") : '<tr><td colspan="7" class="empty">No assets match.</td></tr>';
+  document.getElementById("result").innerHTML = tabBar() + `<table><thead><tr>
+    <th>Asset</th><th>IP addresses</th><th title="Ours (in the imports), ownership unclear (cloud IP not imported) or a third party">Ownership</th>
+    <th title="Windows/Linux host, WAF/load balancer, network device, PaaS or unknown — with the evidence and confidence">Type</th>
+    <th title="DNS operator, from the authoritative nameservers">DNS</th>
+    <th title="Covered / MDE missing / Not applicable / Identify first — Defender for Endpoint only runs on Windows/Linux hosts">MDE status</th>
     <th title="Device inventory (Defender) + external view (Shodan)">Detected software</th>
     </tr></thead><tbody>${body}</tbody></table>`;
   if (checkOn) {
@@ -878,16 +968,18 @@ function renderTable() {
   }
   updateFilterStatus(shown);
 }
-function updateFilterStatus(shown) {
+function setTab(t) { TAB = t; render(); }
+function updateFilterStatus(shown, noun = "asset") {
   const el = document.getElementById("filterstatus");
   if (!el) return;
+  const word = `${shown} ${noun}${shown === 1 ? "" : "s"}`;
   if (FILTER || SEARCH) {
     const bits = [];
     if (FILTER) bits.push(`bucket “${(BUCKETS.find(b => b[0] === FILTER) || [FILTER, FILTER])[1]}”`);
     if (SEARCH) bits.push(`“${SEARCH}”`);
-    el.innerHTML = `${shown} asset${shown === 1 ? "" : "s"} · ${bits.join(" + ")} · <a onclick="clearFilters()">clear</a>`;
+    el.innerHTML = `${word} · ${bits.join(" + ")} · <a onclick="clearFilters()">clear</a>`;
   } else {
-    el.textContent = `${shown} asset${shown === 1 ? "" : "s"}`;
+    el.textContent = word;
   }
 }
 function clearFilters() {

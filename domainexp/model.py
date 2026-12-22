@@ -74,6 +74,7 @@ class IpRecord:
     mde_device_type: str = ""  # server / workstation / network device / …
     mde_onboarding: str = ""
     mde_os: str = ""  # OS from Defender (passive — only for monitored devices)
+    mde_internet_facing: bool = False  # Defender flagged this device internet-facing on this IP
     mde_software: list[str] = field(default_factory=list)  # Defender TVM inventory
     mde_vulns: list[dict] = field(default_factory=list)  # Defender TVM known CVEs on the device
     named_location: str = ""  # trusted named-location display name
@@ -92,6 +93,17 @@ class IpRecord:
     vulns: list[str] = field(default_factory=list)
     bucket: Bucket = Bucket.UNATTRIBUTED
     notes: list[str] = field(default_factory=list)
+    # Phase 2 — three separate, evidence-based fields (set by exposure.apply_exposure)
+    ownership: str = "third_party"       # ours | unclear | third_party
+    ownership_label: str = "Third party"
+    asset_type: str = "unknown"          # windows_host | linux_host | waf_lb | network_device | paas | unknown
+    asset_type_label: str = "Unknown"
+    asset_type_confidence: str = "low"   # high | medium | low
+    asset_type_evidence: str = ""
+    mde_status: str = "identify_first"   # covered | mde_missing | not_applicable | identify_first | third_party
+    mde_status_label: str = "Identify first"
+    mde_reason: str = ""
+    backends: list[dict] = field(default_factory=list)  # WAF/LB backends judged separately
 
     @property
     def owned(self) -> bool:
@@ -116,6 +128,8 @@ class HostRecord:
     discovered_via: str = "seed"  # subfinder | crtsh | apex-pivot | seed | input
     ips: list[str] = field(default_factory=list)
     dns_provider: str = ""  # DNS operator from the authoritative nameservers
+    cname: str = ""  # CNAME target, when the name is an alias
+    dangling: bool = False  # alias whose target does not resolve (takeover risk)
 
     def to_dict(self) -> dict:
         return asdict(self)

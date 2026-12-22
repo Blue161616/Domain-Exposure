@@ -73,6 +73,7 @@ def attribute_ip(
         rec.mde_device_type = mde.get("device_type", "") or mde.get("deviceType", "")
         rec.mde_onboarding = mde.get("onboarding", "") or mde.get("onboardingStatus", "")
         rec.mde_os = mde.get("os", "") or mde.get("osplatform", "")
+        rec.mde_internet_facing = bool(mde.get("internet_facing"))
         if software_map:
             rec.mde_software = list(software_map.get(rec.mde_device.lower(), []))
         if vuln_map:
