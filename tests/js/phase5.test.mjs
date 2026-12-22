@@ -36,6 +36,16 @@ const ownApi = new Function(
    return { ownershipCell };`
 )();
 
+// assetDetail + sevClass — the click-to-expand detail panel. Extract from
+// sevClass (skips toggleAsset, which touches the DOM) to renderTable.
+const detSrc = html.slice(html.indexOf("function sevClass"), html.indexOf("function renderTable"));
+const detApi = new Function(
+  `function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");}
+   function hostedAt(r){ if(r&&r.saas_service) return r.saas_service; if(r&&r.asn_provider) return r.asn_provider; return "unknown"; }
+   ${detSrc}
+   return { assetDetail, sevClass };`
+)();
+
 // ── synthetic fixtures ──────────────────────────────────────────────────────
 const verdict = (v, over = {}) => ({ verdict: v, label: v, evidence: `ev-${v}`, exploited: false, cve: "", ...over });
 function ip(over = {}) {
@@ -152,24 +162,64 @@ test("matrix: groups cover every asset and no software means unknown, not clear"
   assert.equal(api.mdeMatch5(assets[0], "uncovered"), false);
 });
 
-test("ownership: an on-prem 'ours' asset shows its trusted named location", () => {
+test("ownership: the table cell is the pill alone — details move to the panel", () => {
   const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Ours",
-    named_location: "HQ Milan", azure_owner_tag: "", azure_subscription_name: "" }] };
+    named_location: "HQ Milan", azure_subscription_name: "VS Enterprise" }] };
   const out = ownApi.ownershipCell(onprem);
   assert.match(out, /own-ours/);
-  assert.match(out, /Trusted location · HQ Milan/);
+  assert.match(out, /Ours/);
+  // The subscription / location no longer clutter the ownership column.
+  assert.doesNotMatch(out, /Trusted location/);
+  assert.doesNotMatch(out, /VS Enterprise/);
+});
 
-  // An Azure owner tag is more specific and still wins over the location.
-  const azure = { host: "h", ips: [{ ownership: "ours", ownership_label: "Ours",
-    azure_resource_id: "pip", azure_owner_tag: "web-team", named_location: "HQ Milan" }] };
-  const az = ownApi.ownershipCell(azure);
-  assert.match(az, /web-team/);
-  assert.doesNotMatch(az, /Trusted location/);
+test("detail: the named location and subscription now live in the panel", () => {
+  const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Ours",
+    asset_type_label: "Unknown", named_location: "HQ Milan", azure_subscription_name: "VS Enterprise",
+    azure_owner_tag: "platform-team", mde_vulns: [], vulns: [], software: ["nginx 1.24"], mde_software: [] }] };
+  const out = detApi.assetDetail(onprem);
+  assert.match(out, /Named location/);
+  assert.match(out, /HQ Milan/);
+  assert.match(out, /Subscription/);
+  assert.match(out, /VS Enterprise/);
+  assert.match(out, /platform-team/);
+});
 
-  // A third party never gets the location label (it isn't ours).
-  const tp = { host: "h", ips: [{ ownership: "third_party", ownership_label: "Third party",
-    named_location: "", asn_provider: "Cloudflare" }] };
-  assert.doesNotMatch(ownApi.ownershipCell(tp), /Trusted location/);
+test("detail: CVEs are listed from both sources, never conflated", () => {
+  const a = { host: "h", dns: "", ips: [{
+    ownership: "ours", mde_vulns: [{ cve: "CVE-2026-105519", software: "Internet Information Services",
+      version: "10.0.19041", severity: "Critical" }],
+    vulns: ["CVE-2021-41773"], software: ["Apache 2.4.49"], mde_software: ["IIS 10.0.19041"] }] };
+  const out = detApi.assetDetail(a);
+  assert.match(out, /Known CVEs \(2\)/);
+  assert.match(out, /CVE-2026-105519/);
+  assert.match(out, /10\.0\.19041/);
+  assert.match(out, /sev-critical/);
+  assert.match(out, /CVE-2021-41773/);
+  assert.match(out, /Defender/);
+  assert.match(out, /Shodan/);
+});
+
+test("detail: honest when no CVEs — version unknown vs matched-and-clear", () => {
+  // Software seen, no CVE matched → clear, muted.
+  const seen = { host: "h", ips: [{ ownership: "ours", mde_vulns: [], vulns: [],
+    software: ["nginx 1.24.0"], mde_software: [] }] };
+  const s = detApi.assetDetail(seen);
+  assert.match(s, /No known CVEs matched/);
+  assert.doesNotMatch(s, /can't rule out/);
+
+  // No software signal at all → honestly cannot rule out.
+  const blind = { host: "h", ips: [{ ownership: "ours", mde_vulns: [], vulns: [],
+    software: [], mde_software: [] }] };
+  const b = detApi.assetDetail(blind);
+  assert.match(b, /can't rule out CVEs/);
+});
+
+test("sevClass maps only the known Defender levels, else unknown", () => {
+  assert.equal(detApi.sevClass("Critical"), "sev-critical");
+  assert.equal(detApi.sevClass("high"), "sev-high");
+  assert.equal(detApi.sevClass(""), "sev-unknown");
+  assert.equal(detApi.sevClass("bogus"), "sev-unknown");
 });
 
 test("matrix: a Microsoft 365 endpoint lands in its own column, not Partner", () => {
