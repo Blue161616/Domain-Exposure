@@ -121,6 +121,11 @@
   #search:focus { outline: none; border-color: #58a6ff; }
   #filterstatus a { color: #58a6ff; cursor: pointer; }
   .info { color: var(--muted); cursor: help; font-size: 11px; }
+  @keyframes dxflash {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(88,166,255,0); border-color: var(--border); }
+    30%, 70% { box-shadow: 0 0 0 3px rgba(88,166,255,.55); border-color: #58a6ff; }
+  }
+  #url.flash { animation: dxflash 1.3s ease-in-out 2; }
 </style>
 </head>
 <body>
@@ -343,6 +348,11 @@ function setMode(m) {
   document.getElementById("mode-live").classList.toggle("hidden", m !== "live");
 }
 function toggleSetup() { document.getElementById("setup").classList.toggle("hidden"); }
+function flashPicker() {
+  const el = document.getElementById("url");
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");  // restart the animation
+  setTimeout(() => el.classList.remove("flash"), 2600);
+}
 
 async function loadSnippets() {
   try { SNIPS = await (await fetch("/api/snippets")).json(); } catch (e) { SNIPS = {}; }
@@ -379,8 +389,13 @@ async function refreshAuth() {
     top.innerHTML = `Signed in: ${me.account} · <a href="/auth/logout">sign out</a>`;
     live.innerHTML = `✓ Signed in as <b>${me.account}</b> · <a href="/auth/logout">sign out</a>`;
     live.classList.add("ok");
-    loadLiveDomains();
+    await loadLiveDomains();
     loadLiveSources();
+    if (localStorage.getItem("dx_signin_return")) {  // just came back from sign-in
+      localStorage.removeItem("dx_signin_return");
+      setMode("live");            // stay on the app-registration tab
+      flashPicker();              // draw the eye to the now-filled domain picker
+    }
   } else {
     top.innerHTML = 'Import mode. Use <b>Pull live</b> to sign in.';
     live.textContent = "Not signed in — enter a Client ID and sign in.";
@@ -396,6 +411,7 @@ function signIn() {
   if (tid) localStorage.setItem("dx_tenant", tid); else localStorage.removeItem("dx_tenant");
   const q = new URLSearchParams({ client_id: cid });
   if (tid) q.set("tenant", tid);
+  localStorage.setItem("dx_signin_return", "1");  // return to the live tab + flash the picker
   location.href = "/auth/login?" + q.toString();
 }
 
@@ -405,6 +421,7 @@ function connectAzure() {
   if (!cid) { document.getElementById("live-auth").textContent = "Enter the Client ID and sign in first."; return; }
   const q = new URLSearchParams({ client_id: cid, azure: "1" });
   if (tid) q.set("tenant", tid);
+  localStorage.setItem("dx_signin_return", "1");  // return to the live tab + flash the picker
   location.href = "/auth/login?" + q.toString();
 }
 
