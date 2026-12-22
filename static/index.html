@@ -410,8 +410,7 @@
       <div class="panel">
         <h3><span class="n">1</span>Defender device export</h3>
         <p>Defender portal → <b>Hunting</b> → <b>Advanced hunting</b> → paste the query → <b>Run</b> →
-          <b>Export</b>. A role that can run hunting queries is enough — no app registration. This is the
-          only route that carries a public IP.</p>
+          <b>Export</b>.</p>
         <div class="row">
           <input type="file" accept=".csv,text/csv" id="defender-file" />
           <button class="ghost sm" onclick="copySnip('mde_kql')">⧉ Copy KQL</button>
@@ -429,7 +428,7 @@
           <span class="opt">software inventory — pulled live, or paste</span>
         </div>
         <pre class="snip hidden" id="snip-mde_software_kql"></pre>
-        <p class="note">Installed software per device (needs Defender Vulnerability Management) — shown against monitored IPs. <b>Pull live</b> fetches this over advanced hunting when you sign in; paste a CSV only if you're not signed in or that licence is missing.</p>
+        <p class="note">Installed software per device (needs Defender Vulnerability Management).</p>
         <textarea id="defender-sw-csv" placeholder="…or paste the software-inventory CSV here"></textarea>
         <div class="state" id="state-defender-sw"></div>
         <div class="row" style="margin-top:10px">
@@ -439,7 +438,7 @@
           <span class="opt">known CVEs — pulled live, or paste</span>
         </div>
         <pre class="snip hidden" id="snip-mde_vuln_kql"></pre>
-        <p class="note">Defender-asserted CVEs per device (<code>DeviceTvmSoftwareVulnerabilities</code>) — shown against monitored IPs, separate from the external Shodan view. <b>Pull live</b> fetches these over advanced hunting when you sign in (needs Defender Vulnerability Management); paste a CSV otherwise.</p>
+        <p class="note">Defender-asserted CVEs per device (<code>DeviceTvmSoftwareVulnerabilities</code>).</p>
         <textarea id="defender-vuln-csv" placeholder="…or paste the vulnerabilities CSV here"></textarea>
         <div class="state" id="state-defender-vuln"></div>
       </div>
