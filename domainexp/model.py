@@ -102,6 +102,7 @@ class HostRecord:
     hostname: str
     discovered_via: str = "seed"  # subfinder | crtsh | apex-pivot | seed | input
     ips: list[str] = field(default_factory=list)
+    dns_provider: str = ""  # DNS operator from the authoritative nameservers
 
     def to_dict(self) -> dict:
         return asdict(self)

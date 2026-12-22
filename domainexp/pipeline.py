@@ -18,7 +18,7 @@ from .discovery.apex import (
     hostname_of,
     registrable_domain,
 )
-from .discovery.resolve import resolve_host
+from .discovery.resolve import dns_provider, resolve_host
 from .discovery.subfinder import run_subfinder
 from .geo import geolocate
 from .imports import parse_azure, parse_defender, parse_defender_software, parse_entra
@@ -88,6 +88,24 @@ def _resolve_all(host_src: dict[str, str]) -> tuple[list[HostRecord], set[str]]:
             all_ips.update(ips)
     hosts.sort(key=lambda h: h.hostname)
     return hosts, all_ips
+
+
+def _attach_dns(hosts: list[HostRecord]) -> None:
+    """Resolve the DNS operator once per registrable domain and tag each host, so
+    the dashboard shows who runs the zone (who to ask for a DNS change)."""
+    domains = {registrable_domain(h.hostname) for h in hosts if h.hostname}
+    domains.discard("")
+    providers: dict[str, str] = {}
+    if domains:
+        with cf.ThreadPoolExecutor(max_workers=8) as ex:
+            futures = {ex.submit(dns_provider, d): d for d in domains}
+            for fut in cf.as_completed(futures):
+                try:
+                    providers[futures[fut]] = fut.result()
+                except Exception:
+                    providers[futures[fut]] = ""
+    for h in hosts:
+        h.dns_provider = providers.get(registrable_domain(h.hostname), "")
 
 
 def _fetch_sources(config, tokens: Tokens):
@@ -169,6 +187,7 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
     try:
         run.apex, run.apexes, host_src = _expand(input_url, config)
         run.hosts, all_ips = _resolve_all(host_src)
+        _attach_dns(run.hosts)
         if imports:
             run.source_mode = "import"
             azure_map, mde_map, nl_ranges, results = _sources_from_imports(imports)
@@ -232,9 +251,11 @@ def demo_run() -> Run:
         ("shadow.contoso-labs.example", "apex", ["203.0.113.99"]),
         ("legacy.contoso.example", "crtsh", []),
     ]
+    demo_dns = {"contoso.example": "Azure DNS", "contoso-labs.example": "Cloudflare"}
     all_ips: set[str] = set()
     for host, via, ips in hosts:
-        run.hosts.append(HostRecord(hostname=host, discovered_via=via, ips=ips))
+        run.hosts.append(HostRecord(hostname=host, discovered_via=via, ips=ips,
+                                    dns_provider=demo_dns.get(registrable_domain(host), "")))
         all_ips.update(ips)
     for ip in sorted(all_ips):
         run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets)

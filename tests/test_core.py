@@ -7,6 +7,7 @@ from domainexp.classify import attribute_ip, build_trusted_networks
 from domainexp.discovery.apex import registrable_domain
 from domainexp.discovery.subfinder import parse_output
 from domainexp.imports import parse_azure, parse_defender, parse_defender_software, parse_entra
+from domainexp.discovery.resolve import classify_ns
 from domainexp.software_filter import web_software_only
 from domainexp.sources.shodan_db import friendly_cpe, software_from_cpes
 from domainexp.model import Bucket, SourceStatus
@@ -210,3 +211,12 @@ def test_parse_azure_reads_owner_and_subscription_name():
     row = out["20.238.191.144"]
     assert row["owner_tag"] == "platform-team"
     assert row["subscription_name"] == "Visual Studio Enterprise"
+
+
+def test_classify_ns_names_dns_operator():
+    assert classify_ns(["ns0.transip.net.", "ns1.transip.nl."]) == "TransIP"
+    assert classify_ns(["kate.ns.cloudflare.com"]) == "Cloudflare"
+    assert classify_ns(["ns1-01.azure-dns.com"]) == "Azure DNS"
+    assert classify_ns(["ns-1.awsdns-20.org"]) == "AWS Route 53"
+    assert classify_ns(["dns1.some-registrar.io"]) == "some-registrar.io"  # unknown → registrable
+    assert classify_ns([]) == ""
