@@ -208,6 +208,7 @@
     color: var(--text); padding: 6px 9px; font-size: 12px; }
   #cve-id { width: 150px; } #cve-prod { width: 180px; } #cve-fixed { width: 180px; }
   #custom-fields { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #custom-fields.hidden { display: none; }  /* ID beats a bare .hidden, so hide explicitly */
   #threat-pick { background: #0b1017; border: 1px solid var(--border); border-radius: 6px;
     color: var(--text); padding: 6px 9px; font-size: 12px; }
   #threat-info a { color: var(--accent); margin-left: 6px; }
