@@ -372,7 +372,12 @@
   .hgroup-h h3 { margin: 0; font-size: 14px; color: var(--text); }
   .hgroup-h .note { color: var(--muted); font-size: 12px; flex: 1; }
   .hgroup-h .c { color: var(--accent); font-weight: 700; font-size: 13px; }
-  table.htable { width: 100%; }
+  table.htable { width: 100%; table-layout: fixed; }
+  .htable tr.ar > td { vertical-align: top; overflow-wrap: anywhere; }
+  .htable tr.ar > td.sw-cell { white-space: normal; }
+  .sw-more { display: inline-block; margin: 1px 2px; padding: 1px 7px; border-radius: 5px; font-size: 11px;
+    color: var(--muted); border: 1px solid var(--border); cursor: help; }
+  .swlist { display: flex; flex-wrap: wrap; gap: 4px; }
   .risk { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; }
   .risk-reason, .risk-why { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
   .risk-crit { background: rgba(248,81,73,.18); color: #f85149; border: 1px solid rgba(248,81,73,.5); }
@@ -1040,13 +1045,10 @@ function shodanHostLine(a) {
   return `<div class="shodan-host" title="Shodan hostname for this IP (Shodan InternetDB)">⬡ ${shown}</div>`;
 }
 function serverHostCell(a) {
-  // Who runs the server/IP — plus, for your own Azure resources, the owner tag
-  // or subscription (the team to chase for a patch).
+  // Who runs the server/IP. The owner tag / subscription is verbose, so it lives
+  // in the click-to-expand detail panel (assetDetail), not in the row.
   const names = [...new Set(a.ips.map(hostedAt))];
-  let html = `<span class="pv">${providerIcon(names[0])}</span>` + (names.join(" · ") || '<span class="muted">unknown</span>');
-  const tags = [...new Set(a.ips.map(r => r.azure_owner_tag || r.azure_subscription_name).filter(Boolean))];
-  if (tags.length) html += ` <span class="own-tag" title="Azure owner tag / subscription — who manages it">${tags.join(", ")}</span>`;
-  return html;
+  return `<span class="pv">${providerIcon(names[0])}</span>` + (names.join(" · ") || '<span class="muted">unknown</span>');
 }
 function dnsCell(a) {
   if (a.dns) return a.dns;
@@ -1097,16 +1099,20 @@ function mdeCell(a) {
   return html;
 }
 function assetSoftwareCell(a) {
+  // Compact: the first couple of products, a CVE badge and the ports. The full
+  // software list is in the detail panel (assetDetail), so nothing is lost.
   const mde = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
   const ext = [...new Set(a.ips.flatMap(r => r.software || []))];
   const vulns = [...new Set(a.ips.flatMap(r => r.vulns || []))];
   const ports = [...new Set(a.ips.flatMap(r => r.ports || []))].sort((x, y) => x - y);
-  const chips = [];
-  mde.forEach(s => chips.push(`<span class="sw mde" title="Defender inventory">${s}</span>`));
-  ext.forEach(s => chips.push(`<span class="sw ext" title="Shodan — external view">${s}</span>`));
+  const all = mde.map(s => ["mde", s]).concat(ext.map(s => ["ext", s]));
+  const CAP = 2;
+  const chips = all.slice(0, CAP).map(([k, s]) =>
+    `<span class="sw ${k}" title="${k === "mde" ? "Defender inventory" : "Shodan — external view"}">${esc(s)}</span>`);
+  if (all.length > CAP) chips.push(`<span class="sw-more" title="${esc(all.map(x => x[1]).join(", "))}">+${all.length - CAP} more</span>`);
   let html = chips.length ? chips.join("")
     : '<span class="unk" title="no software or version seen — cannot rule out CVEs">version unknown</span>';
-  if (vulns.length) html += `<span class="vuln" title="${vulns.join(", ")}">${vulns.length} CVE</span>`;
+  if (vulns.length) html += ` <span class="vuln" title="${vulns.join(", ")}">${vulns.length} CVE</span>`;
   if (ports.length) html += ` <span class="ports">· ports ${ports.join(", ")}</span>`;
   return html;
 }
@@ -1604,6 +1610,23 @@ function assetDetail(a) {
     + kvrow("Open ports", ports.length ? ports.join(", ") : "");
   if (hrows) secs.push(`<div class="dsec"><h4>Hosting</h4><dl class="kv">${hrows}</dl></div>`);
 
+  // ── Detected software (full list; the row shows only the first couple) ──
+  const mdeSw = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
+  const extSw = [...new Set(a.ips.flatMap(r => r.software || []))];
+  if (mdeSw.length || extSw.length) {
+    const chips = mdeSw.map(s => `<span class="sw mde" title="Defender inventory">${esc(s)}</span>`)
+      .concat(extSw.map(s => `<span class="sw ext" title="Shodan — external view">${esc(s)}</span>`)).join("");
+    secs.push(`<div class="dsec"><h4>Detected software (${mdeSw.length + extSw.length})</h4><div class="swlist">${chips}</div></div>`);
+  }
+
+  // ── Other names Shodan ties to this address ──────────────────────────────
+  const shNames = [...new Set(a.ips.flatMap(r => r.shodan_hostnames || []))];
+  if (shNames.length) {
+    const foreign = [...new Set(a.ips.map(r => r.shodan_foreign_domain).filter(Boolean))];
+    const note = foreign.length ? ` <span class="dnote">— also ${esc(foreign.join(", "))}, a different domain than scanned</span>` : "";
+    secs.push(`<div class="dsec"><h4>Other names (Shodan)</h4><span class="dmuted">${shNames.map(esc).join(", ")}</span>${note}</div>`);
+  }
+
   // ── Per-IP (only when the asset has more than one) ──────────────────────
   if (a.ips.length > 1) {
     const rows = a.ips.map(r => `<dt><code>${esc(r.ip)}</code></dt><dd>${esc(r.ownership_label || r.ownership)}`
@@ -1645,7 +1668,7 @@ function hostRow(a, it) {
   const names = (a.names && a.names.length) ? a.names : [a.host || "— (no hostname)"];
   const more = names.length > 1
     ? ` <span class="morenames" title="${esc(names.join(", "))}">+${names.length - 1} name${names.length - 1 === 1 ? "" : "s"}</span>` : "";
-  const hostHtml = `<span class="caret">▸</span><b>${esc(names[0])}</b>${more}${a.dangling ? ` <span class="dangling">⚠ dangling</span>` : shodanHostLine(a)}`;
+  const hostHtml = `<span class="caret">▸</span><b>${esc(names[0])}</b>${more}${a.dangling ? ` <span class="dangling">⚠ dangling</span>` : ""}`;
   let runsOn, defender, software, exploits;
   if (a.dangling) {
     runsOn = `<span class="muted">CNAME → ${esc(a.cname || "unknown target")}</span>`;
@@ -1714,7 +1737,9 @@ function renderHosts() {
     const meta = GROUP_META[k];
     const rows = groups[k].map(a => hostRow(a, byKey[assetKey(a)])).join("");
     return `<div class="hgroup"><div class="hgroup-h"><h3>${meta.label}</h3><span class="note">${meta.sub}</span><span class="c">${groups[k].length}</span></div>
-      <table class="htable"><thead><tr>
+      <table class="htable"><colgroup>
+        <col style="width:8%"><col style="width:22%"><col style="width:15%"><col style="width:12%"><col style="width:30%"><col style="width:13%">
+      </colgroup><thead><tr>
         <th>Risk</th><th>Host</th><th>Runs on</th><th>Defender</th><th>Software &amp; CVEs</th><th>Latest exploits</th>
       </tr></thead><tbody>${rows}</tbody></table></div>`;
   }).join("");
