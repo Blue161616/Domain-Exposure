@@ -398,6 +398,8 @@
   .xcard-c .aff { color: #f85149; font-weight: 700; } .xcard-c .pat { color: #7ee2a8; font-weight: 700; }
   .xcard-c .chk { color: #d29922; font-weight: 700; }
   .xcard-f { font-family: var(--mono); font-size: 10px; color: var(--dim); margin-top: 5px; }
+  .xcard-more { flex: 0 0 auto; min-width: 84px; flex-direction: row; align-items: center; justify-content: center;
+    color: var(--accent); border-style: dashed; font-weight: 600; font-size: 12px; }
   .hgroup { margin-bottom: 16px; }
   .hgroup-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 6px; }
   .hgroup-h h3 { margin: 0; font-size: 14px; color: var(--text); }
@@ -896,7 +898,7 @@ async function refreshAuth() {
       flashPicker();              // draw the eye to the now-filled domain picker
     }
   } else {
-    top.innerHTML = 'Working from imports. <a class="lnk" onclick="setMode(\'live\')">Pull live with an app registration</a> to sign in.';
+    top.innerHTML = "";  // not signed in — the Import/Pull-live tabs already say this; keep the top clear
     live.textContent = "Not signed in — enter a Client ID and sign in.";
     live.classList.remove("ok");
   }
@@ -994,7 +996,13 @@ function renderOverview(assets) {
   const chkLine = s.notAssessed
     ? ` ${s.notAssessed} host${s.notAssessed === 1 ? "" : "s"} could not be assessed (software or version unknown).` : "";
   const counts = threatCounts5(assets, THREATS);
-  const cards = THREATS.length ? THREATS.map(p => {
+  // Show the worst-first cards; fold the rest behind "+N more" so a long list
+  // (10+ exploits) stays scannable. The full worklist is in Top actions above.
+  const ranked = rankThreatCards(THREATS, counts);
+  const CARD_CAP = 6;
+  const overflow = ranked.length - CARD_CAP;
+  const shownCards = (SHOW_ALL_CARDS || overflow <= 0) ? ranked : ranked.slice(0, CARD_CAP);
+  const cardFor = p => {
     const c = counts[p.id];
     const on = INVF.threat === p.id;
     const exp = p.exploited ? `<span class="exp">Exploited</span>` : "";
@@ -1003,7 +1011,13 @@ function renderOverview(assets) {
       <div class="xcard-h"><span class="xcard-n">${esc(p.name)}</span>${exp}</div>
       <div class="xcard-c"><span class="aff">${c.confirmed}</span> affected · <span class="pat">${c.patched}</span> patched · <span class="chk">${c.needs_checking}</span> to check</div>
       ${meta ? `<div class="xcard-f">${meta}</div>` : ""}</button>`;
-  }).join("") : `<span class="muted">No web-exploit profiles loaded.</span>`;
+  };
+  const moreBtn = overflow > 0
+    ? `<button class="xcard xcard-more" onclick="toggleCards()" aria-expanded="${SHOW_ALL_CARDS}">${SHOW_ALL_CARDS ? "Show fewer" : `+${overflow} more`}</button>`
+    : "";
+  const cards = THREATS.length
+    ? shownCards.map(cardFor).join("") + moreBtn
+    : `<span class="muted">No web-exploit profiles loaded.</span>`;
   // CISO summary: the top actions, ranked, each a one-click filter to its hosts.
   LAST_SUMMARY = summarizeActions(actions);
   const asOf = RUN.created_at ? new Date(RUN.created_at * 1000).toISOString().slice(0, 10) : "";
@@ -1051,6 +1065,8 @@ function filterExploit(id) {
 }
 let SHOW_SOURCES = false;
 function toggleSources() { SHOW_SOURCES = !SHOW_SOURCES; render(); }
+let SHOW_ALL_CARDS = false;  // exploit cards: show the top few, expand for the rest
+function toggleCards() { SHOW_ALL_CARDS = !SHOW_ALL_CARDS; render(); }
 function hostsFor(ip) { return RUN.hosts.filter(h => (h.ips||[]).includes(ip)).map(h => h.hostname); }
 
 let _world = null, _worldFailed = false;
@@ -1525,6 +1541,16 @@ function summarizeActions(items) {
     .map(g => ({ action: g.action, count: g.keys.length, keys: g.keys,
                  owners: [...g.owners], exploited: g.exploited, score: g.score }))
     .sort((a, b) => b.score - a.score || (a.action > b.action ? 1 : a.action < b.action ? -1 : 0));
+}
+// Order the exploit cards worst-first: exploited, then most affected, then most
+// to-check, then name. Lets the overview show the top few and fold the rest.
+function rankThreatCards(profiles, counts) {
+  const score = p => {
+    const c = (counts && counts[p.id]) || {};
+    return (p.exploited ? 1e6 : 0) + (c.confirmed || 0) * 1000 + (c.needs_checking || 0);
+  };
+  return [...(profiles || [])].sort((a, b) =>
+    score(b) - score(a) || (a.name > b.name ? 1 : a.name < b.name ? -1 : 0));
 }
 function actionCsv5(items) {
   const q = s => `"${String(s == null ? "" : s).replace(/"/g, '""')}"`;

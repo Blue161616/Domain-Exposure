@@ -26,7 +26,7 @@ const api = new Function(
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
             assetSignal, assetExploitState, riskyPorts, dedupSoftware, modeSubtitle,
-            summarizeActions };`
+            summarizeActions, rankThreatCards };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -135,6 +135,30 @@ test("summarizeActions: groups by action, counts hosts, collects real owners, ra
   assert.equal(cov.count, 1);
   assert.deepEqual(cov.owners, []);
   assert.ok(groups[0].score > cov.score);
+});
+
+test("rankThreatCards: exploited first, then most affected, then most to-check", () => {
+  const counts = {
+    a: { confirmed: 0, needs_checking: 2 },
+    b: { confirmed: 1, needs_checking: 0 },
+    c: { confirmed: 0, needs_checking: 9 },
+    d: { confirmed: 0, needs_checking: 0 },
+  };
+  const profiles = [
+    { id: "a", name: "Alpha", exploited: false },
+    { id: "b", name: "Bravo", exploited: false },
+    { id: "c", name: "Charlie", exploited: true },  // exploited wins outright
+    { id: "d", name: "Delta", exploited: false },
+  ];
+  const order = api.rankThreatCards(profiles, counts).map(p => p.id);
+  // c exploited → first; then b (1 confirmed) outranks a (2 to-check); d last
+  assert.deepEqual(order, ["c", "b", "a", "d"]);
+});
+
+test("rankThreatCards: ties break by name, missing counts treated as zero", () => {
+  const profiles = [{ id: "z", name: "Zeta" }, { id: "y", name: "Yankee" }];
+  const order = api.rankThreatCards(profiles, {}).map(p => p.id);
+  assert.deepEqual(order, ["y", "z"]);  // no counts → equal → alphabetical
 });
 
 test("actionCsv5: Risk column first, matching the page's risk label", () => {
