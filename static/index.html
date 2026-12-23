@@ -947,7 +947,8 @@ async function scan(url) {
     const r = await fetch("/api/scan", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
     const run = await r.json();
     if (run.error) { document.getElementById("result").innerHTML = `<div class="empty">${run.error}</div>`; return; }
-    RUN = run; FILTER = null; SEARCH = ""; CHECK = null;
+    RUN = run; FILTER = null; SEARCH = ""; CHECK = null; ACTION_FILTER = null;
+    mergeRunProfiles();  // demo runs carry extra fictional exploits for the card layout
     const sb = document.getElementById("search"); if (sb) sb.value = "";
     const ca = document.getElementById("cve-affected"); if (ca) ca.checked = false;
     const cs = document.getElementById("cve-status"); if (cs) cs.textContent = "";
@@ -1545,9 +1546,13 @@ function summarizeActions(items) {
 // Order the exploit cards worst-first: exploited, then most affected, then most
 // to-check, then name. Lets the overview show the top few and fold the rest.
 function rankThreatCards(profiles, counts) {
+  // Worst-first: exploited, then confirmed-affected, then to-check, then any
+  // footprint at all (patched = found here and fixed) — so an exploit with zero
+  // presence in this estate sinks below one that actually turned up.
   const score = p => {
     const c = (counts && counts[p.id]) || {};
-    return (p.exploited ? 1e6 : 0) + (c.confirmed || 0) * 1000 + (c.needs_checking || 0);
+    return (p.exploited ? 1e6 : 0) + (c.confirmed || 0) * 1000
+         + (c.needs_checking || 0) * 10 + (c.patched || 0);
   };
   return [...(profiles || [])].sort((a, b) =>
     score(b) - score(a) || (a.name > b.name ? 1 : a.name < b.name ? -1 : 0));
@@ -1711,6 +1716,15 @@ function evalCustomVerdict(rec, prof) {
   }
   return sw.length ? { verdict: "not_detected", evidence: "product not in detected software" }
                    : { verdict: "not_applicable", evidence: "no software signal — not evaluated" };
+}
+// A demo run ships extra fictional exploit profiles (RUN.demo_profiles) already
+// evaluated into each record's threats, so the overview can show a full card
+// layout. Merge them into THREATS for a demo run; drop them for any other run so
+// they never leak into a live/import view. Custom (operator-saved) profiles stay.
+function mergeRunProfiles() {
+  THREATS = THREATS.filter(p => !p._demo);
+  const extra = (RUN && RUN.source_mode === "demo" && RUN.demo_profiles) || [];
+  for (const p of extra) if (!THREATS.some(t => t.id === p.id)) THREATS.push({ ...p, _demo: true });
 }
 function applyCustomThreats() {
   if (!RUN || !RUN.ip_records) return;

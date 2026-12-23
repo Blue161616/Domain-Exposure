@@ -13,7 +13,7 @@ from .asn import provider_from_owner
 from .software_filter import web_software_only
 from .classify import attribute_ip, build_trusted_networks, index_mde_by_name, short_name
 from .exposure import apply_exposure
-from .threats import evaluate_all, load_profiles
+from .threats import evaluate_all, load_profiles, load_demo_profiles, meta_of
 from .discovery.apex import (
     crtsh_subdomains,
     discover_apexes,
@@ -283,9 +283,12 @@ def _apply_exposure(run: Run, mde_map: dict, software_map: dict, vuln_map: dict)
         apply_exposure(rec, hostnames=host_of.get(ip, []), monitored_devices=monitored)
 
 
-def _apply_threats(run: Run, vuln_data_present: bool) -> None:
-    """Evaluate every IP record against every threat profile (Phase 4)."""
-    profiles = load_profiles()
+def _apply_threats(run: Run, vuln_data_present: bool, extra_profiles: list | None = None) -> None:
+    """Evaluate every IP record against every threat profile (Phase 4).
+
+    ``extra_profiles`` is used only by the demo run to add its fictional
+    watchlist; a live or imported scan always evaluates the real set alone."""
+    profiles = load_profiles() + list(extra_profiles or [])
     for rec in run.ip_records.values():
         rec.threats = evaluate_all(rec, vuln_data_present, profiles)
 
@@ -358,6 +361,10 @@ def demo_run() -> Run:
     run = Run(id=new_run_id(), input_url="demo", apex="contoso.example", demo=True)
     run.source_mode = "demo"
     run.apexes = ["contoso.example", "contoso-labs.example"]
+    # Fictional extra exploits — demo only — so the overview card layout (ranking
+    # and the top-6 + "+N more" fold) shows with a realistic watchlist.
+    demo_profiles = load_demo_profiles()
+    run.demo_profiles = meta_of(demo_profiles)
 
     azure_map = {
         "20.50.1.10": {"name": "www-pip", "subscription": "0000-demo", "subscription_name": "Production",
@@ -480,7 +487,7 @@ def demo_run() -> Run:
     m365_rec = run.ip_records.get("52.96.10.20")
     if m365_rec:
         m365_rec.asn_provider = "Microsoft Azure"
-    _apply_threats(run, vuln_data_present=True)  # on full software, before the web-only filter
+    _apply_threats(run, vuln_data_present=True, extra_profiles=demo_profiles)  # full software, before the web-only filter
     _filter_web_software(run.ip_records)
     _apply_exposure(run, mde_map, {}, vuln_map)
     # A dangling alias (CNAME to a decommissioned Azure site) — takeover risk.

@@ -23,6 +23,7 @@ import os
 import re
 
 _PATH = os.path.join(os.path.dirname(__file__), "threats.json")
+_DEMO_PATH = os.path.join(os.path.dirname(__file__), "threats.demo.json")
 
 # verdict → display label (kept here so API and tests share one source)
 VERDICT_LABELS = {
@@ -39,11 +40,28 @@ def load_profiles() -> list[dict]:
         return json.load(f)["profiles"]
 
 
+def load_demo_profiles() -> list[dict]:
+    """Fictional, demo-only profiles — loaded solely by the demo run so the
+    overview card layout can be exercised. Never used for a live/import scan."""
+    try:
+        with open(_DEMO_PATH, encoding="utf-8") as f:
+            return json.load(f)["profiles"]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+_META_KEEP = ("id", "name", "cve", "product", "affected", "fix", "fix_date",
+              "exploited", "severity", "references")
+
+
+def meta_of(profiles: list[dict]) -> list[dict]:
+    """Strip the matching internals from a profile list — the UI/refs view."""
+    return [{k: p.get(k) for k in _META_KEEP} for p in profiles]
+
+
 def profile_meta() -> list[dict]:
     """Profiles without the matching internals — for the UI picker and refs."""
-    keep = ("id", "name", "cve", "product", "affected", "fix", "fix_date",
-            "exploited", "severity", "references")
-    return [{k: p.get(k) for k in keep} for p in load_profiles()]
+    return meta_of(load_profiles())
 
 
 def _software(rec) -> list[str]:

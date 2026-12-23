@@ -155,6 +155,16 @@ test("rankThreatCards: exploited first, then most affected, then most to-check",
   assert.deepEqual(order, ["c", "b", "a", "d"]);
 });
 
+test("rankThreatCards: among exploited, a real footprint beats zero presence", () => {
+  const counts = { found: { patched: 2 }, empty: {} };
+  const profiles = [
+    { id: "empty", name: "Aaa (zero presence)", exploited: true },  // alpha-first, but nothing here
+    { id: "found", name: "Zzz (2 patched)", exploited: true },       // found + fixed
+  ];
+  const order = api.rankThreatCards(profiles, counts).map(p => p.id);
+  assert.deepEqual(order, ["found", "empty"]);  // presence wins despite the later name
+});
+
 test("rankThreatCards: ties break by name, missing counts treated as zero", () => {
   const profiles = [{ id: "z", name: "Zeta" }, { id: "y", name: "Yankee" }];
   const order = api.rankThreatCards(profiles, {}).map(p => p.id);
