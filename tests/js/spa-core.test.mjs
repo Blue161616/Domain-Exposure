@@ -8,6 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classifyIp, providerFromOwner, parseIp } from "../../spa/js/core/asn.js";
 import { isWebSoftware, webSoftwareOnly } from "../../spa/js/core/software.js";
+import { attributeIp, buildTrustedNetworks } from "../../spa/js/core/classify.js";
+import { Bucket, newIpRecord, isOwned, isMonitored, ipRecordToDict } from "../../spa/js/core/model.js";
 
 // ── asn.js: classify_ip ──────────────────────────────────────────────────────
 test("classifyIp: known CDN range, unknown range, and non-IP", () => {
@@ -64,4 +66,61 @@ test("webSoftwareOnly: de-duplicates while preserving first position", () => {
 test("isWebSoftware: OpenSSL is not OpenSSH", () => {
   assert.equal(isWebSoftware("OpenSSL 3.0"), false);
   assert.equal(isWebSoftware("Openbsd OpenSSH 9.5"), true);
+});
+
+// ── model.js + classify.js: attribution and buckets (mirrors test_core.py) ───
+const AZURE = {
+  "20.50.1.10": { resource_id: "www-pip", subscription: "s1" },
+  "20.50.1.20": { resource_id: "api-pip", subscription: "s1" },
+};
+const MDE = {
+  "20.50.1.10": { device: "WWW01", onboarding: "Onboarded" },
+  "10.9.9.9": { device: "EDGE01" },
+};
+const TRUSTED = buildTrustedNetworks([["198.51.100.0/24", "HQ"]]);
+const bucketOf = (ip) => attributeIp(ip, AZURE, MDE, TRUSTED).bucket;
+
+test("bucket: owned + monitored", () => {
+  assert.equal(bucketOf("20.50.1.10"), Bucket.OWNED_MONITORED);
+});
+
+test("bucket: owned, unmonitored (Azure public IP, no Defender device)", () => {
+  const rec = attributeIp("20.50.1.20", AZURE, MDE, TRUSTED);
+  assert.equal(rec.bucket, Bucket.OWNED_UNMONITORED);
+  assert.ok(rec.notes.some((n) => n.includes("no Defender")));
+});
+
+test("bucket: monitored but not in Azure still counts as owned+monitored, with a note", () => {
+  const rec = attributeIp("10.9.9.9", AZURE, MDE, TRUSTED);
+  assert.equal(rec.bucket, Bucket.OWNED_MONITORED);
+  assert.ok(rec.notes.some((n) => n.includes("not in the Azure")));
+});
+
+test("bucket: trusted perimeter from a named location", () => {
+  assert.equal(bucketOf("198.51.100.10"), Bucket.TRUSTED_PERIMETER);
+});
+
+test("bucket: external hoster records the CDN provider", () => {
+  const rec = attributeIp("104.16.5.5", AZURE, MDE, TRUSTED);
+  assert.equal(rec.bucket, Bucket.EXTERNAL_HOSTER);
+  assert.equal(rec.asn_provider, "Cloudflare");
+  assert.equal(rec.is_cdn, true);
+});
+
+test("bucket: unattributed when nothing matches", () => {
+  assert.equal(bucketOf("203.0.113.99"), Bucket.UNATTRIBUTED);
+});
+
+test("model: owned/monitored flags and the to_dict derived fields", () => {
+  const rec = newIpRecord("1.2.3.4");
+  assert.equal(isOwned(rec), false);
+  assert.equal(isMonitored(rec), false);
+  rec.azure_resource_id = "pip";
+  rec.mde_device = "DEV01";
+  assert.equal(isOwned(rec), true);
+  assert.equal(isMonitored(rec), true);
+  const d = ipRecordToDict(rec);
+  assert.equal(d.owned, true);
+  assert.equal(d.monitored, true);
+  assert.equal(d.bucket_label, "Unattributed");  // default bucket's label
 });
