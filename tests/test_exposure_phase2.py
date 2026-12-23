@@ -122,6 +122,27 @@ def test_covered_requires_host_evidence():
     assert rec.mde_status == MdeStatus.COVERED.value
 
 
+def test_azure_ip_with_server_software_is_not_paas():
+    # 20.238.191.144: IIS + Tomcat + MySQL + OpenSSH for Windows on an Azure public
+    # IP with no VM record. It is a host, not PaaS — so Defender must not read
+    # "Not applicable" (which would hide an unprotected server).
+    rec = _rec(azure_resource_id="legacy-pip",
+               software=["Microsoft IIS 10.0", "Apache Tomcat 9.0.98", "MySQL 8.0.44",
+                         "OpenSSH 9.5 for Windows"])
+    apply_exposure(rec)
+    assert rec.asset_type == AssetType.UNKNOWN.value
+    assert rec.asset_type != AssetType.PAAS.value
+    assert rec.mde_status == MdeStatus.IDENTIFY_FIRST.value    # not NOT_APPLICABLE
+
+
+def test_bare_azure_ip_is_still_paas():
+    # No host software and no VM record → still the App Service / PaaS reading.
+    rec = _rec(azure_resource_id="app-pip")
+    apply_exposure(rec)
+    assert rec.asset_type == AssetType.PAAS.value
+    assert rec.mde_status == MdeStatus.NOT_APPLICABLE.value
+
+
 # ── Microsoft 365 service endpoints: Microsoft-managed SaaS, not "unclear" ────
 
 def test_autodiscover_on_microsoft_ip_is_exchange_online():

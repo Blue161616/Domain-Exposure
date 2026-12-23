@@ -97,6 +97,19 @@ _NETDEV_HOST_RE = re.compile(
 )
 
 _WEB_BANNER_RE = re.compile(r"iis|internet information|nginx|openresty|apache|httpd|tomcat|lighttpd", re.I)
+# Software/services an App Service-style PaaS endpoint never exposes but a real
+# host (VM) does: an SSH or RDP service, or a database engine.
+_HOST_SW_RE = re.compile(r"openssh|\bssh\b|mysql|mariadb|postgre|microsoft sql server|\bmssql\b|remote desktop", re.I)
+
+
+def _host_software_signal(rec) -> str:
+    """Return the software/service that marks an address as a real host, or ""."""
+    for s in list(rec.mde_software or []) + list(rec.software or []):
+        if s and _HOST_SW_RE.search(s):
+            return s
+    if set(rec.ports or []) & {22, 3389}:
+        return "SSH/RDP service"
+    return ""
 
 
 def _any_in(hay: str, needles) -> bool:
@@ -242,6 +255,12 @@ def classify_asset_type(rec, hostnames=None, m365: str = ""):
     # 6. Our Azure public IP not attached to a VM or a backend pool → likely PaaS
     #    (App Service and the like expose a public IP with no ipConfiguration).
     if rec.azure_resource_id and not rec.azure_vm_name and not rec.azure_attached_to:
+        # Normally PaaS (App Service exposes a public IP with no ipConfiguration),
+        # but an SSH/RDP service or a database engine on the address means a real
+        # host — so "PaaS → Defender not applicable" can't hide an unprotected VM.
+        host_sw = _host_software_signal(rec)
+        if host_sw:
+            return AssetType.UNKNOWN, "low", f"Azure public IP running {host_sw} — a host, not PaaS; confirm"
         return AssetType.PAAS, "medium", "Azure public IP, not attached to a VM (likely App Service / PaaS)"
 
     # 7. A web banner suggests a server but does NOT prove a VM — it can be PaaS.
