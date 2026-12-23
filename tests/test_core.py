@@ -266,6 +266,32 @@ def test_demo_run_buckets():
     assert counts["unresolved"] == 1
 
 
+def test_demo_attaches_extra_exploit_profiles_but_live_set_is_untouched():
+    from domainexp.threats import load_profiles, load_demo_profiles
+
+    run = demo_run()
+    # The live tracked-exploit set (threats.json) is never grown by the demo.
+    live_ids = {p["id"] for p in load_profiles()}
+    assert all(not p["id"].startswith("demo-") for p in load_profiles())
+    # The demo carries its own fictional watchlist so the card layout (ranking +
+    # the top-6 "+N more" fold) can be exercised with 10+ cards.
+    assert run.demo_profiles, "demo should attach extra profiles"
+    assert len(load_profiles()) + len(run.demo_profiles) >= 10
+    demo_ids = {p["id"] for p in run.demo_profiles}
+    assert demo_ids == {p["id"] for p in load_demo_profiles()}
+    assert demo_ids.isdisjoint(live_ids)
+    # Those extra profiles are really evaluated against the demo hosts (not just
+    # listed): at least one reaches a "confirmed" verdict on some record.
+    confirmed = {
+        pid for rec in run.ip_records.values()
+        for pid, v in (rec.threats or {}).items()
+        if pid in demo_ids and v["verdict"] == "confirmed"
+    }
+    assert confirmed, "a demo exploit should confirm on a demo host"
+    # demo_profiles carry only the public meta — no matching internals leak.
+    assert all("markers" not in p and "branches" not in p for p in run.demo_profiles)
+
+
 # ── verified domains (picker source) ──────────────────────────────────────────
 
 def test_select_verified_filters_microsoft_and_unverified():

@@ -153,6 +153,7 @@ class Run:
     sources: list[SourceResult] = field(default_factory=list)
     status: str = "running"  # running | done | error
     error: str = ""
+    demo_profiles: list = field(default_factory=list)  # demo-only extra exploit meta
 
     def summary(self) -> dict:
         counts: dict[str, int] = {b.value: 0 for b in Bucket}
@@ -182,4 +183,5 @@ class Run:
             "ip_records": {ip: r.to_dict() for ip, r in self.ip_records.items()},
             "sources": [s.to_dict() for s in self.sources],
             "summary": self.summary(),
+            "demo_profiles": self.demo_profiles,
         }
