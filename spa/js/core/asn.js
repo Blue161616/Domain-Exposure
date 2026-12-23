@@ -96,7 +96,10 @@ function _parseV6(ip) {
   return { version: 6, value };
 }
 
-function _parseCidr(cidr) {
+/** Parse a CIDR to a comparable net object, or null. Host bits are tolerated
+ * (equivalent to Python's strict=False): membership masks them off. */
+export function parseCidr(cidr) {
+  if (typeof cidr !== "string" || !cidr.includes("/")) return null;
   const slash = cidr.indexOf("/");
   const base = parseIp(cidr.slice(0, slash));
   if (!base) return null;
@@ -112,8 +115,14 @@ function _inCidr(addr, net) {
   return (addr.value >> shift) === (net.value >> shift);
 }
 
+/** True when an IP string falls inside a parsed net (from parseCidr). */
+export function ipInNet(ip, net) {
+  const addr = parseIp(ip);
+  return addr && net ? _inCidr(addr, net) : false;
+}
+
 const NETWORKS = RANGES
-  .map(([cidr, provider, isCdn]) => ({ net: _parseCidr(cidr), provider, isCdn }))
+  .map(([cidr, provider, isCdn]) => ({ net: parseCidr(cidr), provider, isCdn }))
   .filter((x) => x.net);
 
 // ── Public API ──────────────────────────────────────────────────────────────
