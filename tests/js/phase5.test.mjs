@@ -22,7 +22,7 @@ const src = html.slice(start, end);
 
 const api = new Function(
   `${src}
-   return { topMatrix5, mdeMatch5, saasMatch5, isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
+   return { isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats };`
 )();
@@ -204,40 +204,6 @@ test("CSV has a header plus one row per action, fields quoted", () => {
   assert.ok(lines[1].includes('"a"'));
 });
 
-test("matrix: groups cover every asset and no software means unknown, not clear", () => {
-  const mk = (ownership, mde_status, verdict, software = [], extra = {}) =>
-    ({ host: "h", ips: [{ ownership, mde_status, software, threats: { t: { verdict } }, ...extra }] });
-  const assets = [
-    mk("ours", "covered", "needs_checking", ["IIS 10.0"], { vulns: ["CVE-1"] }),
-    mk("ours", "covered", "patched", [], { mde_software: ["IIS 10.0"] }),
-    mk("ours", "identify_first", "not_detected"),
-    mk("ours", "mde_missing", "not_detected", ["nginx 1.24"]),
-    mk("unclear", "third_party", "not_detected"),
-    mk("third_party", "third_party", "confirmed", ["IIS 10.0"]),
-    mk("third_party", "not_applicable", "not_detected", [], { saas_service: "Exchange Online" }),
-  ];
-  const m = api.topMatrix5(assets, [{ id: "t" }]);
-  // Columns: Internal (covered + uncovered merged), Partner (M365 merged in), Ownership unclear.
-  assert.deepEqual(m.groups.map(g => g.label),
-    ["Internal", "Partner", "Ownership unclear"]);
-  assert.deepEqual(m.groups.map(g => g.total), [4, 2, 1]);   // M365 + the other partner share one column
-  // The Defender split survives as counts on the merged Internal column.
-  assert.equal(m.groups[0].mdeCovered, 2);
-  assert.equal(m.groups[0].mdeUncovered, 2);
-  // The Microsoft 365 / other split survives as counts on the merged Partner column (now index 1).
-  assert.equal(m.groups[1].saasYes, 1);
-  assert.equal(m.groups[1].saasNo, 1);
-  // Verdicts aggregate across the whole Internal column; no-software assets stay unknown, not clear.
-  assert.deepEqual(m.groups[0].threats.t, { confirmed: 0, needs_checking: 1, patched: 1, unknown: 1 });
-  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [1, 1, 1]);
-  assert.equal(m.groups[1].threats.t.confirmed, 1);               // Partner column (now index 1)
-  assert.equal(m.groups[0].cves, 1);
-  // noInventory is still only the in-Defender assets lacking TVM data, not every internal one.
-  assert.equal(m.noInventory, 1);
-  assert.equal(api.mdeMatch5(assets[3], "uncovered"), true);
-  assert.equal(api.mdeMatch5(assets[0], "uncovered"), false);
-});
-
 test("ownership: the table cell is the pill alone — details move to the panel", () => {
   const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Internal",
     named_location: "HQ Milan", azure_subscription_name: "VS Enterprise" }] };
@@ -298,18 +264,8 @@ test("sevClass maps only the known Defender levels, else unknown", () => {
   assert.equal(detApi.sevClass("bogus"), "sev-unknown");
 });
 
-test("matrix: a Microsoft 365 endpoint merges into Partner, split out by a tag count", () => {
-  const mk = (over) => ({ host: "h", ips: [{ ownership: "third_party", mde_status: "not_applicable",
-    software: [], threats: { t: { verdict: "not_detected" } }, ...over }] });
-  const m365 = mk({ saas_service: "Exchange Online" });
-  const partner = mk({});                      // third party, no saas service
-  assert.equal(api.isM365(m365), true);
-  assert.equal(api.isM365(partner), false);
-  const m = api.topMatrix5([m365, partner], [{ id: "t" }]);
-  const byLabel = Object.fromEntries(m.groups.map(g => [g.label, g]));
-  assert.equal(byLabel["Microsoft 365"], undefined);   // no separate column any more
-  const p = byLabel["Partner"];
-  assert.equal(p.total, 2);                     // both third parties share the column
-  assert.equal(p.saasYes, 1);                   // the Exchange Online endpoint, by tag
-  assert.equal(p.saasNo, 1);                    // the other third party
+test("a Microsoft 365 endpoint is recognised as Microsoft-run SaaS", () => {
+  const mk = (over) => ({ host: "h", ips: [{ ownership: "third_party", ...over }] });
+  assert.equal(api.isM365(mk({ saas_service: "Exchange Online" })), true);
+  assert.equal(api.isM365(mk({})), false);
 });
