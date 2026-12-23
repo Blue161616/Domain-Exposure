@@ -432,6 +432,12 @@
   .lh .env-hosted { fill: rgba(139,148,158,.12); stroke: rgba(139,148,158,.55); stroke-width: 1.3; }
   .lh .env-unknown{ fill: rgba(210,153,34,.12);  stroke: rgba(210,153,34,.55); stroke-width: 1.3; }
   .lh .dot-owned { fill: #3fb950; } .lh .dot-hosted { fill: #c9d1d9; } .lh .dot-unknown { fill: #d29922; }
+  .lh .w-risk { stroke: #f85149; } .lh .dot-risk { fill: #f85149; }
+  .lh .risklabel { fill: #f85149; font: 600 10.5px "IBM Plex Sans", sans-serif; }
+  .lh .riskring { fill: none; stroke: #f85149; stroke-width: 1.4; }
+  .lh .riskdot { fill: #f85149; }
+  .lh .riskpulse { animation: lhrisk 1.4s ease-in-out infinite; }
+  @keyframes lhrisk { 0%,100% { opacity: .3; } 50% { opacity: 1; } }
   .lh .domain { animation: lhpulse 2.6s ease-in-out infinite; }
   @keyframes lhpulse { 0%,100% { opacity: .78; } 50% { opacity: 1; } }
   .lh-legend { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;
@@ -439,7 +445,7 @@
   .lh-legend b { font-weight: 600; }
   .lh-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; font-style: normal; }
   .lh-hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 12px; }
-  @media (prefers-reduced-motion: reduce) { .lh .flow { animation: none; } .lh .domain { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .lh .flow { animation: none; } .lh .domain { animation: none; } .lh .riskpulse { animation: none; opacity: 1; } }
 </style>
 </head>
 <body>
@@ -2070,7 +2076,7 @@ function _lhChip(x, yc, w, cls, label, tcls) {
 function landingHero() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const flows = [
-    { sub: "www",    ip: "20.50.1.10",  env: "Azure — Owned",       own: "owned"   },
+    { sub: "www",    ip: "20.50.1.10",  env: "Azure — Owned",       own: "owned", sw: "IIS 10.0" },
     { sub: "api",    ip: "20.60.2.20",  env: "Azure — Owned",       own: "owned"   },
     { sub: "vpn",    ip: "192.0.2.10",  env: "On-premises — Owned", own: "owned"   },
     { sub: "shop",   ip: "203.0.113.5", env: "Third-party — Hosted", own: "hosted" },
@@ -2079,18 +2085,26 @@ function landingHero() {
   const laneY = [54, 121, 188, 255, 322];
   const DOM_X = 24, DOM_W = 120, DOM_CY = 188;
   const SUB_X = 180, SUB_W = 110, IP_X = 424, IP_W = 132, ENV_X = 720, ENV_W = 256;
-  let wires = "", dots = "", chips = "";
+  let wires = "", dots = "", chips = "", risk = "";
   flows.forEach((f, i) => {
     const y = laneY[i], c = f.own;
     const p1 = `M ${DOM_X + DOM_W} ${DOM_CY} C ${DOM_X + DOM_W + 34} ${DOM_CY}, ${SUB_X - 34} ${y}, ${SUB_X} ${y}`;
     const p2 = `M ${SUB_X + SUB_W} ${y} L ${IP_X} ${y}`;
     const p3 = `M ${IP_X + IP_W} ${y} L ${ENV_X} ${y}`;
-    [p1, p2, p3].forEach(p => { wires += `<path class="wire w-${c} flow" d="${p}"/>`; });
-    if (!reduce) [p1, p2, p3].forEach((p, k) =>
-      dots += `<circle r="3.2" class="dot-${c}"><animateMotion dur="${1.7 + k * 0.2}s" begin="${i * 0.14}s" repeatCount="indefinite" path="${p}"/></circle>`);
+    // The hop into an exploitable host is drawn red — the attack path, not just ownership.
+    [[p1, c], [p2, c], [p3, f.sw ? "risk" : c]].forEach(([p, wc]) => { wires += `<path class="wire w-${wc} flow" d="${p}"/>`; });
+    if (!reduce) [[p1, c], [p2, c], [p3, f.sw ? "risk" : c]].forEach(([p, wc], k) =>
+      dots += `<circle r="3.2" class="dot-${wc}"><animateMotion dur="${1.7 + k * 0.2}s" begin="${i * 0.14}s" repeatCount="indefinite" path="${p}"/></circle>`);
     chips += _lhChip(SUB_X, y, SUB_W, "node", f.sub, "nlabel");
     chips += _lhChip(IP_X, y, IP_W, "node", f.ip, "ip");
     chips += _lhChip(ENV_X, y, ENV_W, `node env-${c}`, f.env, "elabel");
+    if (f.sw) {  // owned, but running software with a known exploit → show the risk
+      const cx = ENV_X + ENV_W - 13, cy = y - 11;
+      risk += `<circle class="riskring riskpulse" cx="${cx}" cy="${cy}" r="10"/>`
+        + `<circle class="riskdot" cx="${cx}" cy="${cy}" r="4.5"/>`
+        + `<text class="elabel" x="${cx}" y="${cy + 3.5}" text-anchor="middle" style="fill:#0b1017;font-size:10px">!</text>`
+        + `<text class="risklabel" x="${ENV_X + ENV_W / 2}" y="${y + 31}" text-anchor="middle">⚠ ${f.sw} — known exploit, proven</text>`;
+    }
   });
   const domain = `<rect class="node domain" x="${DOM_X}" y="${DOM_CY - 54}" width="${DOM_W}" height="108" rx="12"/>`
     + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY - 2}" text-anchor="middle">contoso</text>`
@@ -2099,16 +2113,17 @@ function landingHero() {
     + `<text class="cap" x="${SUB_X + SUB_W / 2}" y="16" text-anchor="middle">SUBDOMAINS</text>`
     + `<text class="cap" x="${IP_X + IP_W / 2}" y="16" text-anchor="middle">RESOLVE TO IP</text>`
     + `<text class="cap" x="${ENV_X + ENV_W / 2}" y="16" text-anchor="middle">WHERE IT LIVES · WHO OWNS IT</text>`;
-  const svg = `<svg viewBox="0 0 1000 360" role="img" aria-label="A domain's subdomains resolve to IP addresses hosted on-premises, in Azure, by third parties, or an unknown owner.">`
-    + wires + dots + domain + chips + caps + `</svg>`;
+  const svg = `<svg viewBox="0 0 1000 360" role="img" aria-label="A domain's subdomains resolve to IP addresses hosted on-premises, in Azure, by third parties, or an unknown owner — and one owned host runs software with a known, proven exploit.">`
+    + wires + dots + domain + chips + risk + caps + `</svg>`;
   return `<div class="lh">
     <div class="lh-title">One domain, many homes</div>
-    <div class="lh-sub">Domain Exposure maps every name you own to the IP it resolves to — and who owns that address.</div>
+    <div class="lh-sub">Domain Exposure maps every name you own to the IP it resolves to, who owns that address — and which hosts are exploitable.</div>
     ${svg}
     <div class="lh-legend">
       <span><i style="background:#3fb950"></i><b>Owned</b> — on-prem &amp; Azure you control</span>
       <span><i style="background:#8b949e"></i><b>Third-party</b> — hosted by a provider</span>
       <span><i style="background:#d29922"></i><b>Unknown</b> — owner to confirm</span>
+      <span><i style="background:#f85149"></i><b>Exploitable</b> — known exploit, fix first</span>
     </div>
     <div class="lh-hint">Load your exports or sign in and scan — or press <b>Demo</b> above to try it with sample data.</div>
   </div>`;
