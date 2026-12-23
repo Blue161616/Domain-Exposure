@@ -4,8 +4,8 @@
 Exposure discovers every related domain and apex, resolves them to public IPs,
 then cross-checks each one against what your tenant actually owns and watches —
 Azure public IPs, Defender for Endpoint internet-facing devices, and Entra
-trusted named locations — and tells you, per asset, whether it is **ours and
-monitored**, **ours and blind**, **trusted perimeter**, or **someone else's
+trusted named locations — and tells you, per asset, whether it is **internal and
+monitored**, **internal and blind**, **trusted perimeter**, or **someone else's
 box**.
 
 > ⚠️ Passive discovery only. No packets are sent to the target; all reads are

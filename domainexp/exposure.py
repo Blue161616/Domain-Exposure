@@ -20,7 +20,7 @@ class Ownership(str, Enum):
     @property
     def label(self) -> str:
         return {
-            Ownership.OURS: "Ours",
+            Ownership.OURS: "Internal",
             Ownership.UNCLEAR: "Ownership unclear",
             Ownership.THIRD_PARTY: "Third party",
         }[self]

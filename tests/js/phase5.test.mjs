@@ -149,9 +149,9 @@ test("matrix: groups cover every asset and no software means unknown, not clear"
     mk("third_party", "third_party", "confirmed", ["IIS 10.0"]),
   ];
   const m = api.topMatrix5(assets, [{ id: "t" }]);
-  // Columns: Ours-covered, Ours-uncovered, Microsoft 365, Ownership unclear, Partner.
+  // Columns: Internal-covered, Internal-uncovered, Microsoft 365, Ownership unclear, Partner.
   assert.deepEqual(m.groups.map(g => g.label),
-    ["Ours, in Defender", "Ours, not in Defender", "Microsoft 365", "Ownership unclear", "Partner"]);
+    ["Internal, in Defender", "Internal, not in Defender", "Microsoft 365", "Ownership unclear", "Partner"]);
   assert.deepEqual(m.groups.map(g => g.total), [2, 2, 0, 1, 1]);   // no M365 asset in this fixture
   assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [0, 1, 0, 1, 0]);
   assert.deepEqual(m.groups[0].threats.t, { confirmed: 0, needs_checking: 1, patched: 1, unknown: 0 });
@@ -163,18 +163,18 @@ test("matrix: groups cover every asset and no software means unknown, not clear"
 });
 
 test("ownership: the table cell is the pill alone — details move to the panel", () => {
-  const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Ours",
+  const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Internal",
     named_location: "HQ Milan", azure_subscription_name: "VS Enterprise" }] };
   const out = ownApi.ownershipCell(onprem);
   assert.match(out, /own-ours/);
-  assert.match(out, /Ours/);
+  assert.match(out, /Internal/);
   // The subscription / location no longer clutter the ownership column.
   assert.doesNotMatch(out, /Trusted location/);
   assert.doesNotMatch(out, /VS Enterprise/);
 });
 
 test("detail: the named location and subscription now live in the panel", () => {
-  const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Ours",
+  const onprem = { host: "h", ips: [{ ownership: "ours", ownership_label: "Internal",
     asset_type_label: "Unknown", named_location: "HQ Milan", azure_subscription_name: "VS Enterprise",
     azure_owner_tag: "platform-team", mde_vulns: [], vulns: [], software: ["nginx 1.24"], mde_software: [] }] };
   const out = detApi.assetDetail(onprem);
