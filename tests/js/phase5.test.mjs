@@ -149,14 +149,19 @@ test("matrix: groups cover every asset and no software means unknown, not clear"
     mk("third_party", "third_party", "confirmed", ["IIS 10.0"]),
   ];
   const m = api.topMatrix5(assets, [{ id: "t" }]);
-  // Columns: Internal-covered, Internal-uncovered, Microsoft 365, Ownership unclear, Partner.
+  // Columns: Internal (covered + uncovered merged), Microsoft 365, Ownership unclear, Partner.
   assert.deepEqual(m.groups.map(g => g.label),
-    ["Internal, in Defender", "Internal, not in Defender", "Microsoft 365", "Ownership unclear", "Partner"]);
-  assert.deepEqual(m.groups.map(g => g.total), [2, 2, 0, 1, 1]);   // no M365 asset in this fixture
-  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [0, 1, 0, 1, 0]);
-  assert.deepEqual(m.groups[0].threats.t, { confirmed: 0, needs_checking: 1, patched: 1, unknown: 0 });
-  assert.equal(m.groups[4].threats.t.confirmed, 1);               // Partner column (was index 3)
+    ["Internal", "Microsoft 365", "Ownership unclear", "Partner"]);
+  assert.deepEqual(m.groups.map(g => g.total), [4, 0, 1, 1]);   // the 4 internal assets are one column now
+  // The Defender split survives as counts on the merged Internal column.
+  assert.equal(m.groups[0].mdeCovered, 2);
+  assert.equal(m.groups[0].mdeUncovered, 2);
+  // Verdicts aggregate across the whole Internal column; no-software assets stay unknown, not clear.
+  assert.deepEqual(m.groups[0].threats.t, { confirmed: 0, needs_checking: 1, patched: 1, unknown: 1 });
+  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [1, 0, 1, 0]);
+  assert.equal(m.groups[3].threats.t.confirmed, 1);               // Partner column (was index 4)
   assert.equal(m.groups[0].cves, 1);
+  // noInventory is still only the in-Defender assets lacking TVM data, not every internal one.
   assert.equal(m.noInventory, 1);
   assert.equal(api.mdeMatch5(assets[3], "uncovered"), true);
   assert.equal(api.mdeMatch5(assets[0], "uncovered"), false);
