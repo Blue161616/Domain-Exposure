@@ -57,6 +57,27 @@ def test_t3_server_behind_same_nat_also_not_covered():
     assert rec.mde_status != MdeStatus.COVERED.value
 
 
+def test_hostname_hinted_appliance_reads_as_likely_appliance():
+    # A VPN/SBC name is a hint, not proof: identify-first with an appliance reason,
+    # never a confident "coverage gap".
+    rec = _rec(named_location="HQ")  # ours via a trusted range, no type evidence
+    apply_exposure(rec, hostnames=["tst-br1-vpn.example.com"])
+    assert rec.asset_type == AssetType.NETWORK_DEVICE.value
+    assert rec.asset_type_confidence == "low"
+    assert rec.mde_status == MdeStatus.IDENTIFY_FIRST.value
+    assert "appliance" in rec.mde_reason.lower()
+    # the label a CISO sees for identify-first is "Coverage unconfirmed", not a gap
+    assert MdeStatus.IDENTIFY_FIRST.label == "Coverage unconfirmed"
+
+
+def test_mde_missing_stays_coverage_gap_wording():
+    # A confirmed Windows VM with no device is a real gap (distinct from the above).
+    rec = _rec(azure_resource_id="web-pip", azure_os_type="Windows", azure_vm_name="WEB01")
+    apply_exposure(rec)
+    assert rec.mde_status == MdeStatus.MDE_MISSING.value
+    assert MdeStatus.MDE_MISSING.label == "MDE missing"
+
+
 # ── acceptance test 4: WAF with two backends, one without MDE ──────────────────
 
 def test_t4_waf_backends_evaluated_separately():

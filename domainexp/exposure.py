@@ -64,7 +64,7 @@ class MdeStatus(str, Enum):
             MdeStatus.COVERED: "Covered",
             MdeStatus.MDE_MISSING: "MDE missing",
             MdeStatus.NOT_APPLICABLE: "Not applicable",
-            MdeStatus.IDENTIFY_FIRST: "Identify first",
+            MdeStatus.IDENTIFY_FIRST: "Coverage unconfirmed",
             MdeStatus.UNKNOWN: "Unknown",
             MdeStatus.THIRD_PARTY: "Third party",
         }[self]
@@ -289,6 +289,11 @@ def classify_mde(rec, ownership: Ownership, asset_type: AssetType, confidence: s
         return MdeStatus.UNKNOWN, "ownership unclear — confirm the owner before judging coverage"
 
     firm = confidence in ("high", "medium")
+    # A hostname pattern alone (VPN/SBC/firewall) is a hint, not proof: say
+    # "likely an appliance, confirm type" rather than claim a coverage verdict.
+    if asset_type is AssetType.NETWORK_DEVICE and not firm:
+        return MdeStatus.IDENTIFY_FIRST, ("likely an appliance (VPN/SBC/firewall) by name — "
+                                          "confirm the type; Defender for Endpoint may not apply")
     # Types MDE cannot run on.
     if firm and asset_type in (AssetType.WAF_LB, AssetType.NETWORK_DEVICE, AssetType.PAAS):
         return MdeStatus.NOT_APPLICABLE, f"{asset_type.label} — Defender for Endpoint is not installable here"

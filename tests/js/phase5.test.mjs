@@ -25,7 +25,7 @@ const api = new Function(
    return { isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
-            assetSignal, assetExploitState };`
+            assetSignal, assetExploitState, riskyPorts };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -137,12 +137,26 @@ test("risk: exploited-confirmed is critical, takeover high, needs-checking a che
   assert.equal(api.riskLevel({ state: "takeover" }), "high");
   assert.equal(api.riskLevel({ state: "needs_checking" }), "med");
   assert.equal(api.riskLevel({ state: "coverage" }), "low");
+  assert.equal(api.riskLevel({ state: "identify" }), "unknown");  // coverage unconfirmed
 });
 
-test("risk: a host with no action item is never 'ok' when the owner is unclear", () => {
-  // honesty: Unknown must not read as safe
+test("riskyPorts: flags db/ftp/ssh/rdp, lets a mail host keep mail ports", () => {
+  assert.deepEqual(api.riskyPorts(asset([ip({ ports: [443] })])), []);         // web only
+  assert.deepEqual(api.riskyPorts(asset([ip({ ports: [443, 3306, 21] })])), [21, 3306]); // MariaDB + FTP
+  // a mail host may expose SMTP/IMAP; the DB port is still flagged
+  const mail = asset([ip({ ports: [25, 993, 3306], mde_device: "MAIL01" })], "mx.example");
+  assert.deepEqual(api.riskyPorts(mail), [3306]);
+});
+
+test("risk: OK is earned — assessed, no finding, no risky port, no CVE", () => {
+  // honesty: Unknown / exposed / CVE'd must never read green
   assert.equal(api.riskLevel(null, asset([ip({ ownership: "unclear", mde_status: "unknown" })])), "unknown");
-  assert.equal(api.riskLevel(null, asset([ip({ ownership: "ours", mde_status: "covered" })])), "ok");
+  const clean = ip({ ownership: "ours", mde_status: "covered", ports: [443], software: ["nginx 1.24.0"] });
+  assert.equal(api.riskLevel(null, asset([clean])), "ok");
+  // a risky port, a known CVE, or an unknown version each block OK
+  assert.equal(api.riskLevel(null, asset([ip({ ...clean, ports: [443, 3306] })])), "ports");
+  assert.equal(api.riskLevel(null, asset([ip({ ...clean, vulns: ["CVE-2026-1"] })])), "cve");
+  assert.equal(api.riskLevel(null, asset([ip({ ...clean, software: ["nginx"] })])), "notassessed");
 });
 
 test("assetSignal: software + version means assessable, else not", () => {
