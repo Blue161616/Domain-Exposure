@@ -3,10 +3,8 @@
 // classifier end to end. Buckets, ownership, asset type, MDE status and threat
 // verdicts all come from the ported core, never from hand-set values.
 
-import { attributeIp, buildTrustedNetworks } from "./core/classify.js";
-import { webSoftwareOnly } from "./core/software.js";
-import { applyExposure } from "./core/exposure.js";
-import { evaluateAll } from "./core/threats.js";
+import { buildTrustedNetworks } from "./core/classify.js";
+import { assembleRun } from "./run.js";
 
 // ── the fictional tenant data (contoso.example — a reserved example domain) ───
 
@@ -93,84 +91,41 @@ const SHODAN = {
 
 const APEXES = ["contoso.example", "contoso-labs.example"];
 
-// Registrable domain = last two labels (enough for the demo's example names).
-function registrable(host) {
-  const parts = String(host || "").toLowerCase().replace(/\.+$/, "").split(".");
-  return parts.length >= 2 ? parts.slice(-2).join(".") : parts.join(".");
-}
-function shodanForeign(names, apexes) {
-  const scanned = new Set(apexes.map(registrable));
-  for (const h of names || []) {
-    const d = registrable(h);
-    if (d && !scanned.has(d)) return d;
+// Fold the demo's geo / software / Shodan tables into the per-IP enrichment shape
+// assembleRun expects. The m365 asn_provider override recognises the autodiscover
+// address as Exchange Online SaaS (asn.js wouldn't know this fictional range).
+function buildEnrich() {
+  const enrich = {};
+  const at = (ip) => (enrich[ip] ||= {});
+  for (const [ip, g] of Object.entries(GEO)) { at(ip).country = g.country; at(ip).city = g.city; }
+  for (const [ip, d] of Object.entries(SW)) {
+    const e = at(ip);
+    e.software = d.software || [];
+    e.ports = d.ports || [];
+    e.vulns = d.vulns || [];
+    e.mde_software = d.mde_software || [];
   }
-  return "";
+  for (const [ip, names] of Object.entries(SHODAN)) at(ip).shodan_hostnames = names;
+  at("52.96.10.20").asn_provider = "Microsoft Azure";
+  return enrich;
 }
 
 /**
- * Run the fictional dataset through the ported core, in the same order as the
- * Flask pipeline: attribute → geo/software/shodan → threats (full software) →
- * web-software filter → exposure. Returns { apex, apexes, hosts, records }.
+ * Run the fictional dataset through the shared assembly core (spa/js/run.js),
+ * exactly as a live tenant run will. Returns { apex, apexes, hosts, records }.
  */
 export function buildDemoRun() {
-  const trustedNets = buildTrustedNetworks(TRUSTED);
-  const records = {};
-  const ipToHosts = {};
-  const allIps = new Set();
-  for (const [host, , ips] of HOSTS) {
-    for (const ip of ips) {
-      allIps.add(ip);
-      (ipToHosts[ip] ||= []).push(host);
-    }
-  }
-
-  for (const ip of [...allIps].sort()) {
-    records[ip] = attributeIp(ip, AZURE_MAP, MDE_MAP, trustedNets, null, VULN_MAP);
-  }
-  // Owned IPs with no discovered hostname still appear, as their own asset.
-  for (const ip of [...new Set([...Object.keys(AZURE_MAP), ...Object.keys(MDE_MAP)])].sort()) {
-    if (!records[ip]) {
-      const rec = attributeIp(ip, AZURE_MAP, MDE_MAP, trustedNets, null, VULN_MAP);
-      rec.notes.push("Listed by Azure/Defender — no discovered hostname resolves here");
-      records[ip] = rec;
-    }
-  }
-
-  for (const [ip, rec] of Object.entries(records)) {
-    const g = GEO[ip];
-    if (g) { rec.country = g.country; rec.city = g.city; }
-    const d = SW[ip];
-    if (d) {
-      rec.software = d.software || [];
-      rec.ports = d.ports || [];
-      rec.vulns = d.vulns || [];
-      rec.mde_software = d.mde_software || [];
-    }
-    const names = SHODAN[ip];
-    if (names) {
-      rec.shodan_hostnames = names;
-      rec.shodan_foreign_domain = shodanForeign(names, APEXES);
-    }
-  }
-
-  // autodiscover on a Microsoft address → recognised as Exchange Online SaaS.
-  if (records["52.96.10.20"]) records["52.96.10.20"].asn_provider = "Microsoft Azure";
-
-  // Monitored device names — for judging WAF/LB backends.
-  const monitored = new Set();
-  for (const v of Object.values(MDE_MAP)) if (v.device) monitored.add(v.device);
-  for (const k of Object.keys(VULN_MAP)) monitored.add(k);
-
-  // Threats on FULL software (before the web-only filter), then filter, then exposure.
-  const profiles = buildDemoRun.profiles || [];
-  for (const rec of Object.values(records)) rec.threats = evaluateAll(rec, true, profiles);
-  for (const rec of Object.values(records)) {
-    rec.mde_software = webSoftwareOnly(rec.mde_software);
-    rec.software = webSoftwareOnly(rec.software);
-  }
-  for (const [ip, rec] of Object.entries(records)) {
-    applyExposure(rec, ipToHosts[ip] || [], monitored);
-  }
+  const { records, ipToHosts } = assembleRun({
+    azureMap: AZURE_MAP,
+    mdeMap: MDE_MAP,
+    trustedNets: buildTrustedNetworks(TRUSTED),
+    vulnMap: VULN_MAP,
+    hosts: HOSTS,
+    enrich: buildEnrich(),
+    apexes: APEXES,
+    profiles: buildDemoRun.profiles || [],
+    vulnDataPresent: true,
+  });
 
   const hosts = HOSTS.map(([hostname, via, ips]) => ({
     hostname, discovered_via: via, ips,
