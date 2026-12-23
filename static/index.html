@@ -366,6 +366,24 @@
   .ovw { margin: 4px 0 14px; }
   .ovw-head h2 { font-size: 20px; margin: 0 0 4px; color: var(--text); font-weight: 700; }
   .ovw-head p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  .ciso { background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
+    border-radius: 12px; padding: 11px 13px; margin: 0 0 14px; }
+  .ciso-h { font-size: 10.5px; color: var(--muted); font-weight: 600; letter-spacing: .6px;
+    text-transform: uppercase; margin-bottom: 8px; }
+  .ciso-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  .ciso-row { display: grid; grid-template-columns: 20px 1fr auto minmax(0,220px) 56px; gap: 12px; align-items: center;
+    padding: 7px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+  .ciso-row:hover { background: rgba(255,255,255,.03); border-color: var(--border); }
+  .ciso-row.on { background: rgba(31,111,235,.1); border-color: var(--accent); }
+  .ciso-rank { color: var(--muted); font-family: var(--mono); font-size: 12px; text-align: center; }
+  .ciso-act { color: var(--text); font-size: 13px; font-weight: 500; }
+  .ciso-act .exp { color: #f85149; font-size: 9.5px; font-weight: 700; margin-left: 6px;
+    letter-spacing: .4px; text-transform: uppercase; vertical-align: middle; }
+  .ciso-n { color: var(--text); font-size: 12px; white-space: nowrap; }
+  .ciso-own { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ciso-go { color: var(--accent); font-size: 12px; text-align: right; white-space: nowrap; }
+  .ciso-clear { background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 11px 13px; margin: 0 0 14px; color: var(--muted); font-size: 13px; }
   .xcards { display: flex; flex-wrap: wrap; gap: 10px; }
   .xcard { display: flex; flex-direction: column; align-items: flex-start; text-align: left;
     background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-weight: 400;
@@ -706,6 +724,7 @@ function providerIcon(name) {
 let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "live", SNIPS = {}, DOMAINS = [], TAB = "all", THREATS = [];
 // Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
 let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" }, THREATFILTER = null;
+let ACTION_FILTER = null, LAST_SUMMARY = [];  // CISO summary: filter the rows to one action's hosts
 const OPEN_ASSETS = new Set();  // asset keys whose click-to-expand detail is open
 const MS_RE = /(^|\.)(microsoft\.com|microsoftonline\.com|onmicrosoft\.com|windows\.net|azure\.com|azurewebsites\.net)$/i;
 
@@ -985,16 +1004,48 @@ function renderOverview(assets) {
       <div class="xcard-c"><span class="aff">${c.confirmed}</span> affected · <span class="pat">${c.patched}</span> patched · <span class="chk">${c.needs_checking}</span> to check</div>
       ${meta ? `<div class="xcard-f">${meta}</div>` : ""}</button>`;
   }).join("") : `<span class="muted">No web-exploit profiles loaded.</span>`;
+  // CISO summary: the top actions, ranked, each a one-click filter to its hosts.
+  LAST_SUMMARY = summarizeActions(actions);
+  const asOf = RUN.created_at ? new Date(RUN.created_at * 1000).toISOString().slice(0, 10) : "";
+  const summaryHtml = actions.length
+    ? `<div class="ciso"><div class="ciso-h">Top actions${asOf ? ` <span class="muted">· as of ${asOf}</span>` : ""}</div>
+        <ol class="ciso-list">${LAST_SUMMARY.slice(0, 5).map((g, i) => {
+          const on = ACTION_FILTER && ACTION_FILTER.action === g.action;
+          const owner = g.owners.length ? esc(g.owners.join(", ")) : `<span class="muted">Owner not set</span>`;
+          return `<li class="ciso-row${on ? " on" : ""}" onclick="filterAction(${i})" title="Show these hosts in the table">
+            <span class="ciso-rank">${i + 1}</span>
+            <span class="ciso-act">${esc(g.action)}${g.exploited ? ` <span class="exp">exploited</span>` : ""}</span>
+            <span class="ciso-n">${g.count} host${g.count === 1 ? "" : "s"}</span>
+            <span class="ciso-own" title="${g.owners.length ? esc(g.owners.join(", ")) : "no owner tag on these assets"}">${owner}</span>
+            <span class="ciso-go">${on ? "Clear" : "View →"}</span></li>`;
+        }).join("")}</ol></div>`
+    : `<div class="ciso ciso-clear">No open actions — nothing is confirmed affected or without confirmed coverage.</div>`;
   el.innerHTML = `<div class="ovw">
     <div class="ovw-head"><h2>${esc(headline)}</h2><p>${esc(affLine)}${esc(chkLine)}</p></div>
+    ${summaryHtml}
     <div class="xcards">${cards}</div></div>`;
+}
+// Clicking a CISO summary row filters the host table to exactly that action's
+// hosts (across all owner tabs). Click the same row again to clear.
+function filterAction(i) {
+  const g = LAST_SUMMARY[i];
+  if (!g) return;
+  if (ACTION_FILTER && ACTION_FILTER.action === g.action) {
+    ACTION_FILTER = null;
+  } else {
+    ACTION_FILTER = { action: g.action, keys: new Set(g.keys) };
+    INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" };
+    THREATFILTER = null; FILTER = null; SEARCH = "";
+    if (TAB === "unresolved") TAB = "all";
+  }
+  render();
 }
 // Clicking an exploit card filters the rows to hosts it affects or that could not
 // be checked for it (reuses the inventory threat filter). Click again to clear.
 function filterExploit(id) {
   const next = INVF.threat === id ? "" : id;
   INVF = { own: "", type: "", mde: "", threat: next, cve: false, sw: false, saas: "" };
-  THREATFILTER = null; FILTER = null;
+  THREATFILTER = null; FILTER = null; ACTION_FILTER = null;
   if (TAB === "unresolved") TAB = "all";
   render();
 }
@@ -1457,11 +1508,31 @@ function buildActionList5(assets, profiles, dangling = []) {
   items.sort((x, y) => y.score - x.score || (x.asset > y.asset ? 1 : x.asset < y.asset ? -1 : 0));
   return items;
 }
+// Group the ranked action items by their next action — one row per distinct
+// action, carrying the hosts it covers, the distinct owners, and the worst rank
+// in the group. Drives the CISO summary. No invented owners or deadlines.
+function summarizeActions(items) {
+  const groups = new Map();
+  for (const it of items || []) {
+    let g = groups.get(it.nextAction);
+    if (!g) { g = { action: it.nextAction, keys: [], owners: new Set(), score: 0, exploited: false }; groups.set(it.nextAction, g); }
+    if (!g.keys.includes(it.asset)) g.keys.push(it.asset);
+    if (it.owner && it.owner !== "—") g.owners.add(it.owner);
+    g.score = Math.max(g.score, it.score);
+    g.exploited = g.exploited || it.exploited;
+  }
+  return [...groups.values()]
+    .map(g => ({ action: g.action, count: g.keys.length, keys: g.keys,
+                 owners: [...g.owners], exploited: g.exploited, score: g.score }))
+    .sort((a, b) => b.score - a.score || (a.action > b.action ? 1 : a.action < b.action ? -1 : 0));
+}
 function actionCsv5(items) {
   const q = s => `"${String(s == null ? "" : s).replace(/"/g, '""')}"`;
-  const head = ["Asset", "Threat", "Verdict", "Evidence", "Owner", "Next action"];
+  // "Risk" uses the same label the page's Risk column shows, so export and page agree.
+  const head = ["Risk", "Asset", "Finding", "Verdict", "Evidence", "Owner", "Next action"];
   const lines = [head.map(q).join(",")];
-  for (const it of items) lines.push([it.asset, it.threat, it.verdict, it.evidence, it.owner, it.nextAction].map(q).join(","));
+  for (const it of items) lines.push(
+    [RISK_LABEL[riskLevel(it)] || "", it.asset, it.threat, it.verdict, it.evidence, it.owner, it.nextAction].map(q).join(","));
   return lines.join("\r\n");
 }
 // A Microsoft 365 service endpoint (Exchange Online, …) — set by the classifier.
@@ -1964,9 +2035,14 @@ function renderHosts() {
   let shown = 0;
   assets.forEach(a => {
     const grp = hostOwnerGroup(a);
-    if ((TAB === "internal" || TAB === "partner" || TAB === "unknown") && grp !== TAB) return;
-    if (TAB === "actnow" && !(assetKey(a) in byKey)) return;
-    if (INVF.threat) { const st = checkAssetProfile(a, INVF.threat).state; if (st !== "confirmed" && st !== "needs_checking") return; }
+    if (ACTION_FILTER) {
+      // A summary action pins an exact set of hosts — show them across all tabs.
+      if (!ACTION_FILTER.keys.has(assetKey(a))) return;
+    } else {
+      if ((TAB === "internal" || TAB === "partner" || TAB === "unknown") && grp !== TAB) return;
+      if (TAB === "actnow" && !(assetKey(a) in byKey)) return;
+      if (INVF.threat) { const st = checkAssetProfile(a, INVF.threat).state; if (st !== "confirmed" && st !== "needs_checking") return; }
+    }
     if (SEARCH && !searchHit(assetHaystack(a), SEARCH)) return;
     if (checkOn && onlyAff && !CV_AFFECTED.has(checkAsset(a).state)) return;
     groups[grp].push(a);
@@ -1974,8 +2050,9 @@ function renderHosts() {
   });
   // Dangling aliases (takeover risk) have no address, so they are not "hosts" in
   // the inventory — but they are real action items, so surface them in Act now.
-  if (TAB === "actnow" && !INVF.threat) {
+  if ((TAB === "actnow" && !INVF.threat) || ACTION_FILTER) {
     dangling.forEach(h => {
+      if (ACTION_FILTER && !ACTION_FILTER.keys.has(h.hostname)) return;
       if (SEARCH && !searchHit(h.hostname.toLowerCase(), SEARCH)) return;
       groups.internal.push({ host: h.hostname, names: [h.hostname], ips: [], dangling: true, cname: h.cname });
       shown++;
@@ -1998,14 +2075,15 @@ function renderHosts() {
   const body = shown ? sections : `<div class="empty">No hosts match.</div>`;
   document.getElementById("result").innerHTML = tabBar() + body + nameMergeFooter(assets);
 }
-function setTab(t) { TAB = t; render(); }
+function setTab(t) { TAB = t; ACTION_FILTER = null; render(); }
 function updateFilterStatus(shown, noun = "asset") {
   const el = document.getElementById("filterstatus");
   if (!el) return;
   const word = `${shown} ${noun}${shown === 1 ? "" : "s"}`;
-  const active = FILTER || SEARCH || THREATFILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw || INVF.saas;
+  const active = FILTER || SEARCH || THREATFILTER || ACTION_FILTER || INVF.own || INVF.type || INVF.mde || INVF.threat || INVF.cve || INVF.sw || INVF.saas;
   if (active) {
     const bits = [];
+    if (ACTION_FILTER) bits.push(`action: ${ACTION_FILTER.action}`);
     if (THREATFILTER) { const p = threatById(THREATFILTER.id) || {}; bits.push(`${p.name || THREATFILTER.id} = ${THREAT_LABEL[THREATFILTER.verdict] || THREATFILTER.verdict}`); }
     if (INVF.saas === "yes") bits.push(`Microsoft 365`);
     else if (INVF.own) bits.push(`ownership ${INVF.own}${INVF.saas === "no" ? " (excl. M365)" : ""}`);
@@ -2021,7 +2099,7 @@ function updateFilterStatus(shown, noun = "asset") {
   }
 }
 function clearFilters() {
-  FILTER = null; SEARCH = ""; THREATFILTER = null; INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" };
+  FILTER = null; SEARCH = ""; THREATFILTER = null; ACTION_FILTER = null; INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" };
   const sb = document.getElementById("search"); if (sb) sb.value = "";
   render();
 }

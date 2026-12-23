@@ -25,7 +25,8 @@ const api = new Function(
    return { isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
-            assetSignal, assetExploitState, riskyPorts, dedupSoftware, modeSubtitle };`
+            assetSignal, assetExploitState, riskyPorts, dedupSoftware, modeSubtitle,
+            summarizeActions };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -115,6 +116,33 @@ test("a takeover risk outranks a coverage gap", () => {
   const dangling = [{ hostname: "t.blue16.nl", cname: "x.s3.amazonaws.com" }];
   const order = api.buildActionList5(assets, PROFILES, dangling).map(i => i.asset);
   assert.deepEqual(order, ["t.blue16.nl", "gap"]);
+});
+
+test("summarizeActions: groups by action, counts hosts, collects real owners, ranks", () => {
+  const assets = [
+    asset([ip({ threats: { t1: verdict("confirmed", { exploited: true }) }, azure_owner_tag: "Web team" })], "a"),
+    asset([ip({ threats: { t1: verdict("confirmed", { exploited: true }) }, azure_owner_tag: "App team" })], "b"),
+    asset([ip({ ownership: "ours", mde_status: "mde_missing", threats: {} })], "gap"),
+  ];
+  const groups = api.summarizeActions(api.buildActionList5(assets, PROFILES));
+  // top group: the exploited patch action, two hosts, both owners, exploited flag
+  assert.equal(groups[0].count, 2);
+  assert.equal(groups[0].exploited, true);
+  assert.deepEqual([...groups[0].owners].sort(), ["App team", "Web team"]);
+  assert.deepEqual([...groups[0].keys].sort(), ["a", "b"]);
+  // coverage is a separate, lower-ranked action with no owner invented
+  const cov = groups.find(g => g.action === "Onboard to Defender (MDE)");
+  assert.equal(cov.count, 1);
+  assert.deepEqual(cov.owners, []);
+  assert.ok(groups[0].score > cov.score);
+});
+
+test("actionCsv5: Risk column first, matching the page's risk label", () => {
+  const items = api.buildActionList5(
+    [asset([ip({ threats: { t1: verdict("confirmed", { exploited: true }) } })], "a")], PROFILES);
+  const [head, row] = api.actionCsv5(items).split("\r\n");
+  assert.equal(head, '"Risk","Asset","Finding","Verdict","Evidence","Owner","Next action"');
+  assert.match(row, /^"Critical","a"/);  // exploited-confirmed → "Critical", same word the page shows
 });
 
 // ── Row overview: host merge, owner grouping, per-host risk, conclusion ──────
@@ -269,7 +297,7 @@ test("CSV has a header plus one row per action, fields quoted", () => {
   const csv = api.actionCsv5(items);
   const lines = csv.split("\r\n");
   assert.equal(lines.length, items.length + 1);
-  assert.ok(lines[0].startsWith('"Asset","Threat","Verdict"'));
+  assert.ok(lines[0].startsWith('"Risk","Asset","Finding","Verdict"'));
   assert.ok(lines[1].includes('"a"'));
 });
 
