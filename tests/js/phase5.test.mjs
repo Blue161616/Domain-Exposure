@@ -24,7 +24,8 @@ const api = new Function(
   `${src}
    return { isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
-            mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats };`
+            mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
+            assetSignal, assetExploitState };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -144,18 +145,46 @@ test("risk: a host with no action item is never 'ok' when the owner is unclear",
   assert.equal(api.riskLevel(null, asset([ip({ ownership: "ours", mde_status: "covered" })])), "ok");
 });
 
-test("overview stats count affected and unchecked hosts distinctly", () => {
+test("assetSignal: software + version means assessable, else not", () => {
+  assert.equal(api.assetSignal(asset([ip({ software: [] })])).assessed, false);
+  assert.equal(api.assetSignal(asset([ip({ software: ["IIS"] })])).assessed, false);   // no version
+  assert.equal(api.assetSignal(asset([ip({ software: ["IIS 10.0"] })])).assessed, true);
+  assert.equal(api.assetSignal(asset([ip({ mde_software: ["nginx 1.22.1"] })])).assessed, true);
+});
+
+test("assetExploitState: one bucket per asset, unknown version is not clear", () => {
+  const S = (over) => api.assetExploitState(asset([ip(over)]), PROFILES);
+  assert.equal(S({ threats: { t1: verdict("confirmed") }, software: ["iis 10.0"] }), "confirmed");
+  assert.equal(S({ threats: { t2: verdict("needs_checking") }, software: ["iis"] }), "needs_checking");
+  assert.equal(S({ threats: { t1: verdict("patched") }, software: ["apache 2.4.67"] }), "clear");
+  assert.equal(S({ software: [], mde_software: [] }), "not_assessed");
+  assert.equal(S({ threats: { t1: verdict("patched") }, software: ["iis"] }), "not_assessed"); // no version
+});
+
+test("overview stats: each host in exactly one exploit bucket", () => {
   const assets = [
-    asset([ip({ threats: { t1: verdict("confirmed") } })], "aff"),
-    asset([ip({ threats: { t2: verdict("needs_checking") } })], "chk"),
-    asset([ip({ threats: { t1: verdict("patched") } })], "ok"),
+    asset([ip({ threats: { t1: verdict("confirmed") }, software: ["nginx 1.20.0"] })], "aff"),
+    asset([ip({ threats: { t2: verdict("needs_checking") }, software: ["iis 10.0"] })], "chk"),
+    asset([ip({ threats: { t1: verdict("patched") }, software: ["apache 2.4.67"] })], "ok"),
+    asset([ip({ software: [], mde_software: [] })], "blind"),
   ];
   const actions = api.buildActionList5(assets, PROFILES);
   const s = api.overviewStats(assets, actions, PROFILES);
-  assert.equal(s.hosts, 3);
-  assert.equal(s.affected, 1);
-  assert.equal(s.notChecked, 1);
+  assert.equal(s.hosts, 4);
+  assert.equal(s.confirmedAffected, 1);
+  assert.equal(s.toVerify, 1);
+  assert.equal(s.notAssessed, 1);
   assert.equal(s.needAction, new Set(actions.map(i => i.asset)).size);
+});
+
+test("overview stats: noConfirmedCoverage counts owned, unconfirmed hosts only", () => {
+  const assets = [
+    asset([ip({ ownership: "ours", mde_status: "identify_first", software: ["iis 10.0"] })], "a"),
+    asset([ip({ ownership: "ours", mde_status: "covered", software: ["iis 10.0"] })], "b"),
+    asset([ip({ ownership: "third_party", mde_status: "mde_missing", software: ["iis 10.0"] })], "c"),
+  ];
+  const s = api.overviewStats(assets, api.buildActionList5(assets, PROFILES), PROFILES);
+  assert.equal(s.noConfirmedCoverage, 1);  // only the owned, identify_first host
 });
 
 test("next action: network device with an exploited CVE gets the vendor-patch step", () => {
