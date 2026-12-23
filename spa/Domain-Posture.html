@@ -81,6 +81,16 @@
       Defender coverage and threat verdicts — now runs entirely in the browser.</p>
 
     <section class="card">
+      <h2>Connect your tenant <span class="wip">sign-in only · live fetches land next</span></h2>
+      <p class="hint">Delegated Microsoft Entra sign-in — single tenant, PKCE, no secret — mirroring the
+        Flask app's scopes (<code>User.Read · Policy.Read.All · ThreatHunting.Read.All · Domain.Read.All</code>
+        + Azure <code>user_impersonation</code>). This proves the browser auth; pulling Azure / Defender /
+        Entra data through it is the next migration step.</p>
+      <div id="authStatus" class="out"></div>
+      <div class="row" id="authActions" style="margin-top:12px"></div>
+    </section>
+
+    <section class="card">
       <h2>Demo run <span class="wip">no sign-in · fictional data</span></h2>
       <p class="hint">The same synthetic run as the Flask <code>demo</code> target, scored by the
         ported core (<code>asn · software · model · classify · exposure · threats</code>). No packets,
@@ -105,11 +115,16 @@
     </section>
   </main>
 
+  <!-- MSAL (vendored, UMD → window.msal) then the deployer's gitignored config. -->
+  <script src="./js/vendor/msal-browser.min.js"></script>
+  <script src="./config.js" onerror="/* no config.js yet — the UI explains how to add one */"></script>
+
   <script type="module">
     import { resolveHost, cnameTarget } from "./js/resolve.js";
     import { bucketLabel } from "./js/core/model.js";
     import { loadProfiles, verdictLabel } from "./js/core/threats.js";
     import { buildDemoRun } from "./js/demo.js";
+    import * as auth from "./js/auth.js";
 
     const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -204,6 +219,37 @@
       }
     }
     renderDemo();
+
+    // ── tenant sign-in ────────────────────────────────────────────────────────
+    const authStatus = document.getElementById("authStatus");
+    const authActions = document.getElementById("authActions");
+
+    function renderAuth(account) {
+      if (account) {
+        authStatus.innerHTML = `<span class="muted">Signed in as </span><b>${esc(account.username)}</b>`;
+        authActions.innerHTML = `<button id="signout">Sign out</button>`;
+        document.getElementById("signout").addEventListener("click", () => auth.signOut());
+      } else {
+        authStatus.innerHTML = `<span class="muted">Ready — single-tenant sign-in via your app registration.</span>`;
+        authActions.innerHTML = `<button id="signin">Connect tenant</button>`;
+        document.getElementById("signin").addEventListener("click", () => auth.signIn());
+      }
+    }
+
+    async function initAuth() {
+      if (!auth.isConfigured()) {
+        authStatus.innerHTML = `<span class="muted">Not configured. Copy <code>config.example.js</code> to
+          <code>config.js</code> and add your single-tenant app registration's client and tenant IDs.</span>`;
+        return;
+      }
+      try {
+        const { account } = await auth.init();
+        renderAuth(account);
+      } catch (e) {
+        authStatus.innerHTML = `<span class="err">Auth init failed: ${esc(e.message)}</span>`;
+      }
+    }
+    initAuth();
 
     // ── DoH resolver ────────────────────────────────────────────────────────
     const hostEl = document.getElementById("host");
