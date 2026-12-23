@@ -123,6 +123,13 @@
   .xt .num, .xt button.num { font-family: var(--mono); font-size: 14px; font-weight: 600; color: #fbbf24; }
   .xt .num.s-conf { color: #f87171; } .xt .num.s-pat { color: #4ade80; }
   .xt .num.neu { color: var(--text); } .xt .num.nil { color: var(--muted); font-weight: 400; }
+  /* Defender-coverage split inside the merged Internal column */
+  .xt .cov { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .xt button.covtag { display: inline-flex; align-items: center; font-family: var(--mono); font-size: 11px;
+    font-weight: 600; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted); }
+  .xt button.covtag.ok { color: #4ade80; border-color: rgba(74,222,128,.4); background: rgba(74,222,128,.1); }
+  .xt button.covtag:hover { text-decoration: underline; }
+  .xt button.covtag.on { outline: 2px solid var(--accent); outline-offset: 1px; }
   .xt .exp { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em;
     color: #fff; background: var(--b-un); padding: 2px 7px; border-radius: 5px; margin-left: 8px;
     vertical-align: 1px; animation: exp-pulse 2.4s ease-out infinite; }
@@ -850,8 +857,20 @@ function renderThreatTiles(assets) {
     const n = g.threats[id][verdict];
     return n ? `<button class="num ${cls}" onclick="pickCell('${g.own}','${g.mde}','${id}','${verdict}',false,false,'${sv(g)}')">${n} ${lbl}</button>` : "";
   };
-  const head = m.groups.map(g => `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}','','',false,false,'${sv(g)}')">
-    <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`).join("");
+  // The merged Internal column carries the Defender split as two clickable tags
+  // (nested buttons are invalid, so they sit outside the header's main button).
+  const covActive = (g, mde) => INVF.own === g.own && INVF.mde === mde && !THREATFILTER && !INVF.threat && !INVF.cve && !INVF.sw;
+  const covSeg = (g, mde, cls, lbl) =>
+    `<button class="covtag ${cls}${covActive(g, mde) ? " on" : ""}" onclick="pickCell('${g.own}','${mde}','','',false,false,'')">${lbl}</button>`;
+  const head = m.groups.map(g => {
+    if (g.split) {
+      const cov = `<span class="cov">${covSeg(g, "covered", "ok", `\u2713 ${g.mdeCovered} in Defender`)}${covSeg(g, "uncovered", "no", `${g.mdeUncovered} not`)}</span>`;
+      return `<th scope="col"${covActive(g, "") ? ' class="on"' : ""}><button onclick="pickCell('${g.own}','','','',false,false,'')">
+        <span class="big">${g.total}</span><span class="lab">${g.label}</span></button>${cov}</th>`;
+    }
+    return `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}','','',false,false,'${sv(g)}')">
+    <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`;
+  }).join("");
   const swOn = g => INVF.sw && !THREATFILTER && !INVF.threat && !INVF.cve && INVF.own === g.own && INVF.mde === g.mde && (INVF.saas || "") === sv(g);
   const seen = m.groups.map(g => `<td${swOn(g) ? ' class="on"' : ""}>${g.seen
     ? `<button class="num neu" onclick="pickCell('${g.own}','${g.mde}','','',false,true,'${sv(g)}')">${g.seen} of ${g.total}</button>`
@@ -884,12 +903,12 @@ function renderThreatTiles(assets) {
   const failed = RUN.sources.some(x => x.status !== "ok");
   const open = SHOW_SOURCES || failed;
   document.getElementById("sources").classList.toggle("hidden", !open);
-  const warn = m.noInventory ? `<span class="warn">${m.noInventory} of ${m.groups[0].total} Defender assets have no software or CVE data loaded, so Defender can't confirm or clear them.
+  const warn = m.noInventory ? `<span class="warn">${m.noInventory} of ${m.groups[0].mdeCovered} Defender assets have no software or CVE data loaded, so Defender can't confirm or clear them.
     <button onclick="toggleSetup()">Add software inventory</button></span>` : "";
   const toggle = failed ? "" : `<button aria-expanded="${open}" onclick="toggleSources()">${open ? "Hide" : "Show"} data sources (${RUN.sources.length})</button>`;
   el.innerHTML = `<div class="xt"><i class="hc tl"></i><i class="hc tr"></i><i class="hc bl"></i><i class="hc br"></i>
     <div class="xt-hud"><span class="xt-eyebrow"><i class="dot"></i>Exposure matrix · Live</span></div>
-    <table><colgroup><col class="lead"><col><col><col><col><col></colgroup>
+    <table><colgroup><col class="lead"><col><col><col><col></colgroup>
     <thead><tr><th scope="col"><button onclick="pickCell('','')"><span class="big">${assets.length}</span><span class="lab">Internet-facing assets</span>
       <span class="sub">${assets.filter(hasWebPort).length} with a web port seen</span></button></th>${head}</tr></thead>
     <tbody><tr><th scope="row"><span class="lab">Software identified</span><span class="sub">the rest are unknown, not safe</span></th>${seen}</tr>
@@ -1292,8 +1311,8 @@ function actionCsv5(items) {
 // Top-of-page matrix. "uncovered" is every MDE status except covered. An asset with
 // no software signal counts as unknown for a threat, never as not affected.
 const MATRIX5 = [
-  { own: "ours", mde: "covered", label: "Internal, in Defender", sub: "patch it ourselves" },
-  { own: "ours", mde: "uncovered", label: "Internal, not in Defender", sub: "identify, then onboard" },
+  // One Internal column; the Defender-coverage split is a clickable tag in the header.
+  { own: "ours", mde: "", split: true, label: "Internal", sub: "" },
   { own: "third_party", saas: true, mde: "", label: "Microsoft 365", sub: "Microsoft-run SaaS" },
   { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
   { own: "third_party", saas: false, mde: "", label: "Partner", sub: "ask the partner" },
@@ -1321,9 +1340,16 @@ function topMatrix5(assets, profiles) {
     });
     return { ...c, list, total: list.length, threats,
       seen: list.filter(a => any(a, "software", "mde_software")).length,
-      cves: list.filter(a => any(a, "vulns", "mde_vulns")).length };
+      cves: list.filter(a => any(a, "vulns", "mde_vulns")).length,
+      mdeCovered: c.split ? list.filter(a => mdeMatch5(a, "covered")).length : 0,
+      mdeUncovered: c.split ? list.filter(a => mdeMatch5(a, "uncovered")).length : 0 };
   });
-  return { groups, noInventory: groups[0].list.filter(a => !any(a, "mde_software", "mde_vulns")).length };
+  // "No inventory" is still about assets Defender IS watching but with no software/CVE
+  // data loaded — a real gap. Count it over the covered internal assets only.
+  const internal = groups.find(g => g.split);
+  const noInventory = internal
+    ? internal.list.filter(a => mdeMatch5(a, "covered") && !any(a, "mde_software", "mde_vulns")).length : 0;
+  return { groups, noInventory };
 }
 // ==== end Phase 5 pure ====
 function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
