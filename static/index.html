@@ -266,7 +266,11 @@
   .sw.mde { background: rgba(34,197,94,.14); border-color: rgba(34,197,94,.4); color: #7ee2a8; }
   .sw.ext { background: rgba(255,255,255,.02); color: var(--muted); }
   .vuln { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 700;
-    background: var(--b-un); color: var(--ink); margin-left: 2px; }
+    margin-left: 2px; }
+  .vuln-hi { background: rgba(248,81,73,.18); color: #f85149; border: 1px solid rgba(248,81,73,.5); }
+  .vuln-lo { background: rgba(210,153,34,.14); color: #d29922; border: 1px solid rgba(210,153,34,.4); }
+  .vuln-unv { display: inline-block; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 600;
+    margin-left: 2px; background: rgba(139,148,158,.14); color: #adbac7; border: 1px dashed rgba(139,148,158,.4); }
   .ports { color: var(--muted); font-size: 11px; }
   .sw-cell { white-space: nowrap; }
   .own-tag { font-size: 10px; background: rgba(88,166,255,.15); border: 1px solid rgba(88,166,255,.5);
@@ -1123,7 +1127,6 @@ function assetSoftwareCell(a) {
   // software list is in the detail panel (assetDetail), so nothing is lost.
   const mde = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
   const ext = [...new Set(a.ips.flatMap(r => r.software || []))];
-  const vulns = [...new Set(a.ips.flatMap(r => r.vulns || []))];
   const ports = [...new Set(a.ips.flatMap(r => r.ports || []))].sort((x, y) => x - y);
   const all = mde.map(s => ["mde", s]).concat(ext.map(s => ["ext", s]));
   const CAP = 2;
@@ -1132,7 +1135,14 @@ function assetSoftwareCell(a) {
   if (all.length > CAP) chips.push(`<span class="sw-more" title="${esc(all.map(x => x[1]).join(", "))}">+${all.length - CAP} more</span>`);
   let html = chips.length ? chips.join("")
     : '<span class="unk" title="no software or version seen — cannot rule out CVEs">version unknown</span>';
-  if (vulns.length) html += ` <span class="vuln" title="${vulns.join(", ")}">${vulns.length} CVE</span>`;
+  // Two CVE sources, never conflated. Defender CVEs carry a severity and are
+  // confirmed against the device, so they drive a red badge only at Critical/High.
+  // Shodan CVEs are an external guess with no version check — "unverified", never red.
+  const mdeCves = [...new Set(a.ips.flatMap(r => (r.mde_vulns || []).map(v => v.cve).filter(Boolean)))];
+  const mdeHigh = a.ips.some(r => (r.mde_vulns || []).some(v => /^(critical|high)$/i.test(v.severity || "")));
+  const extCves = [...new Set(a.ips.flatMap(r => r.vulns || []))].filter(c => !mdeCves.includes(c));
+  if (mdeCves.length) html += ` <span class="vuln ${mdeHigh ? "vuln-hi" : "vuln-lo"}" title="Defender vulnerability management — confirmed CVEs">${mdeCves.length} CVE</span>`;
+  if (extCves.length) html += ` <span class="vuln-unv" title="external view (Shodan) — not confirmed against the detected version; not exploitation-ranked">${extCves.length} unverified</span>`;
   if (ports.length) html += ` <span class="ports">· ports ${ports.join(", ")}</span>`;
   return html;
 }
@@ -1675,10 +1685,11 @@ function assetDetail(a) {
         + `<div class="cvegrp-b">${chips}${otherChip}${top}</div></div>`;
     }).join("");
     const extNote = extOnly.length
-      ? `<div class="cvegrp"><div class="cvegrp-h"><span class="csw">External view</span>`
+      ? `<div class="cvegrp"><div class="cvegrp-h"><span class="csw">External view — unverified</span>`
         + `<span class="cvegrp-n">${extOnly.length}</span>`
         + `<span class="cvesrc" title="Shodan InternetDB — external view">Shodan</span></div>`
-        + `<div class="cvegrp-b"><span class="dmuted">${extOnly.slice(0, 8).map(esc).join(", ")}${extOnly.length > 8 ? ` +${extOnly.length - 8} more` : ""}</span></div></div>`
+        + `<div class="cvegrp-b"><span class="dmuted">${extOnly.slice(0, 8).map(esc).join(", ")}${extOnly.length > 8 ? ` +${extOnly.length - 8} more` : ""}</span></div>`
+        + `<div class="dnote">Reported from the banner only — not confirmed against the detected version and not ranked by exploitation (needs an external feed).</div></div>`
       : "";
     secs.push(`<div class="dsec"><h4>Known CVEs (${mdeV.length + extOnly.length})</h4><div class="cvegrps">${rows}${extNote}</div></div>`);
   } else {
