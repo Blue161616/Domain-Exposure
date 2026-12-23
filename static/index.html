@@ -878,8 +878,13 @@ function renderThreatTiles(assets) {
       return `<th scope="col"${saasActive(g, "") ? ' class="on"' : ""}><button onclick="pickCell('${g.own}','','','',false,false,'')">
         <span class="big">${g.total}</span><span class="lab">${g.label}</span></button>${tags}</th>`;
     }
+    // A column with no split (Ownership unclear) still needs a visible drill-in
+    // affordance, so its hint becomes a clickable pill like the other columns' tags.
+    const tag = g.sub
+      ? `<span class="cov"><button class="covtag${same(g, "") ? " on" : ""}" onclick="pickCell('${g.own}','${g.mde}','','',false,false,'${sv(g)}')">${g.sub} \u2192</button></span>`
+      : "";
     return `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}','','',false,false,'${sv(g)}')">
-    <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`;
+    <span class="big">${g.total}</span><span class="lab">${g.label}</span></button>${tag}</th>`;
   }).join("");
   const swOn = g => INVF.sw && !THREATFILTER && !INVF.threat && !INVF.cve && INVF.own === g.own && INVF.mde === g.mde && (INVF.saas || "") === sv(g);
   const seen = m.groups.map(g => `<td${swOn(g) ? ' class="on"' : ""}>${g.seen
@@ -1323,9 +1328,10 @@ function actionCsv5(items) {
 const MATRIX5 = [
   // One Internal column; the Defender-coverage split is a clickable tag in the header.
   { own: "ours", mde: "", split: true, label: "Internal", sub: "" },
-  { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
   // All third-party; Microsoft 365 (Microsoft-run SaaS) vs other partners is a clickable tag.
   { own: "third_party", mde: "", saasSplit: true, label: "Partner", sub: "" },
+  // Owner not yet established — sits last; its hint is a clickable drill-in pill.
+  { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
 ];
 // A Microsoft 365 service endpoint (Exchange Online, …) — set by the classifier.
 function isM365(a) { return a.ips.some(r => r.saas_service); }
