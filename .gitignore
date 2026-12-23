@@ -10,6 +10,9 @@ data/
 token_cache.json
 msal_cache.bin
 
+# Per-deployer SPA config (tenant/client IDs) — copy from spa/config.example.js
+spa/config.js
+
 # Python
 __pycache__/
 *.py[cod]
