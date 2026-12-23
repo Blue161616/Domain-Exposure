@@ -747,6 +747,7 @@ function setMode(m) {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.dataset.mode === m));
   document.getElementById("mode-import").classList.toggle("hidden", m !== "import");
   document.getElementById("mode-live").classList.toggle("hidden", m !== "live");
+  renderLanding();  // diagram shows on the live tab only; import gets a short hint
 }
 function toggleSetup() { document.getElementById("setup").classList.toggle("hidden"); }
 function flashPicker() {
@@ -2130,7 +2131,12 @@ function landingHero() {
 }
 function renderLanding() {
   const el = document.getElementById("result");
-  if (el && !RUN) el.innerHTML = landingHero();
+  if (!el || RUN) return;  // a scan owns #result once it has run
+  // Only on the app-registration (live) tab — the import tab's forms are tall, so
+  // the diagram would sit far below the fold there. Import mode shows a short hint.
+  el.innerHTML = MODE === "import"
+    ? '<div class="empty">Load the exports above, then scan — or press <b>Demo</b> to try it with sample data.</div>'
+    : landingHero();
 }
 updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth(); renderLanding();
 </script>
