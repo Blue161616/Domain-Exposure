@@ -402,6 +402,8 @@
   .risk-cve { background: rgba(240,136,62,.16); color: #f0883e; border: 1px solid rgba(240,136,62,.5); }
   .risk-notassessed { background: rgba(210,153,34,.12); color: #e3b341; border: 1px dashed rgba(210,153,34,.45); }
   .morenames { font-size: 11px; color: var(--accent); cursor: help; }
+  .devname { font-size: 10px; color: #adbac7; background: rgba(139,148,158,.14);
+    border: 1px dashed rgba(139,148,158,.4); border-radius: 4px; padding: 0 5px; cursor: help; }
   .hostip { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
   .xcol { white-space: normal; }
   .xb { display: inline-block; margin: 1px 2px 1px 0; padding: 1px 6px; border-radius: 5px; font-size: 10px;
@@ -1125,8 +1127,8 @@ function mdeCell(a) {
 function assetSoftwareCell(a) {
   // Compact: the first couple of products, a CVE badge and the ports. The full
   // software list is in the detail panel (assetDetail), so nothing is lost.
-  const mde = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
-  const ext = [...new Set(a.ips.flatMap(r => r.software || []))];
+  const mde = dedupSoftware([...new Set(a.ips.flatMap(r => r.mde_software || []))]);
+  const ext = dedupSoftware([...new Set(a.ips.flatMap(r => r.software || []))]);
   const ports = [...new Set(a.ips.flatMap(r => r.ports || []))].sort((x, y) => x - y);
   const all = mde.map(s => ["mde", s]).concat(ext.map(s => ["ext", s]));
   const CAP = 2;
@@ -1237,9 +1239,26 @@ function checkAssetProfile(a, id) {
 // asset is "not assessed" (never silently "safe"). Regex inlined so this stays
 // inside the unit-tested block (labelVersion lives above it).
 const _VER_RE = /(\d+(?:[._]\d+)+|\d+)\s*$/;
+const _VERPART_RE = /\s*v?\d+(?:[._]\d+)*\s*$/i;  // trailing version, to find the product name
 function assetSignal(a) {
   const sw = [...new Set(a.ips.flatMap(r => [...(r.mde_software || []), ...(r.software || [])]))];
   return { hasSoftware: sw.length > 0, assessed: sw.some(s => _VER_RE.test(String(s))) };
+}
+// Collapse labels that name the same product, keeping the most specific:
+// "IIS" + "IIS 10.0" → "IIS 10.0"; "Microsoft IIS 10.0" + "...10.0.19041" → the longer.
+function dedupSoftware(list) {
+  const by = new Map();
+  for (const raw of list || []) {
+    const s = String(raw || "").trim();
+    if (!s) continue;
+    const key = s.replace(_VERPART_RE, "").trim().toLowerCase().replace(/\s+/g, " ") || s.toLowerCase();
+    const cur = by.get(key);
+    if (cur === undefined) { by.set(key, s); continue; }
+    const sVer = _VER_RE.test(s), curVer = _VER_RE.test(cur);
+    // keep the one carrying a version, else the longer (more specific) label
+    if ((sVer && !curVer) || (sVer === curVer && s.length > cur.length)) by.set(key, s);
+  }
+  return [...by.values()];
 }
 // One exploit verdict per asset: confirmed | needs_checking | not_assessed | clear.
 // "clear" means assessed (software + version) with no tracked exploit applying —
@@ -1745,8 +1764,8 @@ function assetDetail(a) {
   if (hrows) secs.push(`<div class="dsec"><h4>Hosting</h4><dl class="kv">${hrows}</dl></div>`);
 
   // ── Detected software (full list; the row shows only the first couple) ──
-  const mdeSw = [...new Set(a.ips.flatMap(r => r.mde_software || []))];
-  const extSw = [...new Set(a.ips.flatMap(r => r.software || []))];
+  const mdeSw = dedupSoftware([...new Set(a.ips.flatMap(r => r.mde_software || []))]);
+  const extSw = dedupSoftware([...new Set(a.ips.flatMap(r => r.software || []))]);
   if (mdeSw.length || extSw.length) {
     const chips = mdeSw.map(s => `<span class="sw mde" title="Defender inventory">${esc(s)}</span>`)
       .concat(extSw.map(s => `<span class="sw ext" title="Shodan — external view">${esc(s)}</span>`)).join("");
@@ -1798,7 +1817,7 @@ function hostRow(a, it) {
   const lvl = riskLevel(it, a);
   const cveN = a.dangling ? 0 : new Set(a.ips.flatMap(r =>
     (r.mde_vulns || []).map(v => v.cve || v).concat(r.vulns || []))).size;
-  const why = it ? esc(it.verdict)
+  const why = it ? esc(it.state === "needs_checking" ? it.nextAction : it.verdict)
     : lvl === "unknown" ? "Confirm owner"
     : lvl === "ports" ? esc(riskyPortsLabel(a))
     : lvl === "cve" ? `${cveN} known CVE${cveN === 1 ? "" : "s"}`
@@ -1810,12 +1829,20 @@ function hostRow(a, it) {
     : "owner, coverage, ports or CVEs to review";
   const risk = `<span class="risk risk-${lvl}">${RISK_LABEL[lvl]}</span>`
     + (why ? `<span class="risk-why" title="${whyTitle}">${why}</span>` : "");
-  const names = (a.names && a.names.length) ? a.names : [a.host || "— (no hostname)"];
+  // Prefer a public hostname; fall back to the Defender device name (marked as
+  // such) so an owned host isn't an anonymous "— (no hostname)" when Defender
+  // knows it by name. Only truly nameless assets show the dash.
+  const devName = a.ips.map(r => r.mde_device).find(Boolean) || "";
+  const hasPublicName = !!((a.names && a.names.length) || a.host);
+  const names = hasPublicName ? ((a.names && a.names.length) ? a.names : [a.host])
+              : devName ? [devName] : ["— (no hostname)"];
+  const devMark = (!hasPublicName && devName)
+    ? ` <span class="devname" title="Defender device name — no public hostname resolves to this asset">Defender device name</span>` : "";
   const more = names.length > 1
     ? ` <span class="morenames" title="${esc(names.join(", "))}">+${names.length - 1} name${names.length - 1 === 1 ? "" : "s"}</span>` : "";
   const ips = [...new Set(a.ips.map(r => r.ip))];
   const ipLine = ips.length ? `<div class="hostip">${esc(ips[0])}${ips.length > 1 ? ` <span class="muted">+${ips.length - 1}</span>` : ""}</div>` : "";
-  const hostHtml = `<span class="caret">▸</span><b>${esc(names[0])}</b>${more}${a.dangling ? ` <span class="dangling">⚠ dangling</span>` : ""}${ipLine}`;
+  const hostHtml = `<span class="caret">▸</span><b>${esc(names[0])}</b>${devMark}${more}${a.dangling ? ` <span class="dangling">⚠ dangling</span>` : ""}${ipLine}`;
   let runsOn, defender, software, exploits;
   if (a.dangling) {
     runsOn = `<span class="muted">CNAME → ${esc(a.cname || "unknown target")}</span>`;
