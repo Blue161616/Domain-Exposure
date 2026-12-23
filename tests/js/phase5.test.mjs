@@ -25,7 +25,7 @@ const api = new Function(
    return { isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
-            assetSignal, assetExploitState, riskyPorts, dedupSoftware };`
+            assetSignal, assetExploitState, riskyPorts, dedupSoftware, modeSubtitle };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -180,6 +180,16 @@ test("dedupSoftware: collapses a product to its most specific label", () => {
     ["nginx 1.24.0", "Apache HTTP Server 2.4.67"]);
   assert.deepEqual(api.dedupSoftware([]), []);
   assert.deepEqual(api.dedupSoftware(["", "  ", "IIS 10.0"]), ["IIS 10.0"]);  // skips blanks
+});
+
+test("modeSubtitle: honest mode label + dates, never 'live' for an import", () => {
+  const ago = () => "7 days ago";
+  assert.equal(api.modeSubtitle({ apex: "x.com", source_mode: "demo", created_at: 1700000000 }, {}, ago),
+    "x.com · Demo · scanned 2023-11-14");
+  assert.equal(api.modeSubtitle({ apex: "x.com", source_mode: "live", created_at: 0 }, {}, ago),
+    "x.com · Live asset inventory");  // created_at 0 → no date; import-only export age omitted
+  assert.equal(api.modeSubtitle({ apexes: ["a.io"], source_mode: "import", created_at: 1700000000 }, { f: 111 }, ago),
+    "a.io · Imported inventory · scanned 2023-11-14 · exports from 7 days ago");
 });
 
 test("assetExploitState: one bucket per asset, unknown version is not clear", () => {

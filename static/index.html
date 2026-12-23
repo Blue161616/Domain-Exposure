@@ -13,6 +13,7 @@
     /* Blue16 theme */
     --bg: #050D22; --panel: #0C1E45; --panel2: #0A1C42; --border: #1C3766; --text: #EAF2FF;
     --muted: #93ACD3; --accent: #3FA9FF; --accent-2: #8FE3FF; --ink: #050D22;
+    --dim: #8D99AD;  /* dim label text, still >= WCAG AA 4.5:1 on the dark panels */
     --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --b-om: #22c55e; --b-ou: #eab308; --b-tp: #3FA9FF;
     --b-ex: #64748b; --b-un: #ef4444; --b-nr: #8b5cf6;
@@ -199,7 +200,7 @@
   .d-ok { background: var(--b-om); } .d-na { background: var(--b-ou); } .d-err { background: var(--b-un); }
   .d-skip { background: var(--b-nr); }
   .src .miss { color: #d29922; }
-  .src .age { color: #6e7681; }
+  .src .age { color: var(--dim); }
   /* Phase 2 — ownership / type / MDE status pills */
   .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
           border: 1px solid transparent; white-space: nowrap; }
@@ -212,7 +213,7 @@
   .mde-not_applicable { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
   .mde-unknown { background: rgba(210,153,34,.13); color: #d29922; border-color: rgba(210,153,34,.35); }
   .mde-third_party { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
-  .typ { font-size: 12px; } .typ .conf { color: #6e7681; font-size: 10px; margin-left: 4px; }
+  .typ { font-size: 12px; } .typ .conf { color: var(--dim); font-size: 10px; margin-left: 4px; }
   .typ .lowconf { color: #d29922; }
   .bk { display: block; font-size: 11px; color: #8b949e; margin-top: 3px; }
   .bk .mde-mde_missing, .bk .mde-covered { font-size: 10px; padding: 1px 6px; }
@@ -220,7 +221,7 @@
   .tabbar .tb { padding: 6px 14px; border-radius: 8px 8px 0 0; border: 1px solid var(--border); border-bottom: none;
                 background: var(--panel); cursor: pointer; font-size: 13px; color: #8b949e; }
   .tabbar .tb.on { color: #e6edf3; border-color: var(--accent); background: rgba(31,111,235,.08); }
-  .tabbar .tb .c { color: #6e7681; margin-left: 4px; }
+  .tabbar .tb .c { color: var(--dim); margin-left: 4px; }
   .dangling { color: #f85149; font-weight: 600; }
   table { width: 100%; border-collapse: collapse;
     background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--border);
@@ -350,7 +351,7 @@
   .sev-high { background: rgba(240,136,62,.16); color: #f0883e; border: 1px solid rgba(240,136,62,.5); }
   .sev-medium { background: rgba(210,153,34,.16); color: #d29922; border: 1px solid rgba(210,153,34,.45); }
   .sev-low, .sev-unknown { background: rgba(110,118,129,.14); color: #8b949e; border: 1px solid rgba(110,118,129,.4); }
-  .cvesrc { font-size: 9px; color: #6e7681; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .cvesrc { font-size: 9px; color: var(--dim); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
   .dmuted { color: var(--muted); font-size: 12px; }
   .dnote { color: #d29922; font-size: 12px; }
   .cvegrps { display: flex; flex-direction: column; gap: 7px; }
@@ -378,7 +379,7 @@
   .xcard-c { font-size: 12px; color: var(--muted); }
   .xcard-c .aff { color: #f85149; font-weight: 700; } .xcard-c .pat { color: #7ee2a8; font-weight: 700; }
   .xcard-c .chk { color: #d29922; font-weight: 700; }
-  .xcard-f { font-family: var(--mono); font-size: 10px; color: #6e7681; margin-top: 5px; }
+  .xcard-f { font-family: var(--mono); font-size: 10px; color: var(--dim); margin-top: 5px; }
   .hgroup { margin-bottom: 16px; }
   .hgroup-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 6px; }
   .hgroup-h h3 { margin: 0; font-size: 14px; color: var(--text); }
@@ -825,7 +826,7 @@ async function refreshAuth() {
       flashPicker();              // draw the eye to the now-filled domain picker
     }
   } else {
-    top.innerHTML = 'Import mode. Use <b>Pull live</b> to sign in.';
+    top.innerHTML = 'Working from imports. <a class="lnk" onclick="setMode(\'live\')">Pull live with an app registration</a> to sign in.';
     live.textContent = "Not signed in — enter a Client ID and sign in.";
     live.classList.remove("ok");
   }
@@ -890,10 +891,13 @@ async function scan(url) {
   }
 }
 
+// Honest subtitle: what the data is, when it was scanned, and — for an import —
+// roughly how old the exported files were. modeSubtitle (Phase-5 pure block,
+// unit-tested) does the composing; this just feeds it the live globals.
+function subtitleText() { return modeSubtitle(RUN, IMPORT_AGE, agoLabel); }
 function render() {
   document.getElementById("filterbar").classList.remove("hidden");
-  document.getElementById("subtitle").textContent =
-    `${(RUN.apexes && RUN.apexes[0]) || RUN.apex || ""} · ${RUN.demo ? "Demo inventory" : "Live asset inventory"}`;
+  document.getElementById("subtitle").textContent = subtitleText();
   // Count assets (not IPs), one per primary bucket, so each tile's number equals
   // the rows shown when it is clicked. IP totals ride along as a sub-line.
   const assets = buildAssets();
@@ -1114,7 +1118,11 @@ function mdeCell(a) {
   const rec = a.ips.find(r => r.mde_status === st) || a.ips[0] || {};
   const label = rec.mde_status_label || st;
   const reason = (rec.mde_reason || "").replace(/"/g, "&quot;");
-  let html = `<span class="pill mde-${st}" title="${reason}">${label}</span>`;
+  // A glyph so status is not conveyed by colour alone (WCAG 1.4.1).
+  const MDE_GLYPH = { covered: "✓", mde_missing: "✕", identify_first: "?",
+                      unknown: "?", not_applicable: "–", third_party: "–" };
+  const g = MDE_GLYPH[st] ? `<span class="pg" aria-hidden="true">${MDE_GLYPH[st]}</span> ` : "";
+  let html = `<span class="pill mde-${st}" title="${reason}">${g}${label}</span>`;
   if (st === "covered" && rec.mde_device) html += `<div class="bk">✓ ${rec.mde_device}</div>`;
   if (/appliance/i.test(rec.mde_reason || "")) html += `<div class="bk">Likely appliance — confirm type</div>`;
   // WAF/LB backends are judged on their own.
@@ -1259,6 +1267,19 @@ function dedupSoftware(list) {
     if ((sVer && !curVer) || (sVer === curVer && s.length > cur.length)) by.set(key, s);
   }
   return [...by.values()];
+}
+const MODE_LABEL = { demo: "Demo", import: "Imported inventory",
+                     live: "Live asset inventory", public: "Public signals only" };
+// Compose the results subtitle from the run's own fields — never claims "live"
+// for imported data. agoFn formats the export age; dates are ISO (yyyy-mm-dd).
+function modeSubtitle(run, importAge, agoFn) {
+  const apex = (run.apexes && run.apexes[0]) || run.apex || "";
+  const mode = run.source_mode || (run.demo ? "demo" : "live");
+  let s = `${apex} · ${MODE_LABEL[mode] || mode}`;
+  if (run.created_at) s += ` · scanned ${new Date(run.created_at * 1000).toISOString().slice(0, 10)}`;
+  const ages = Object.values(importAge || {}).filter(Boolean);
+  if (mode === "import" && ages.length) s += ` · exports from ${agoFn(Math.min(...ages))}`;
+  return s;
 }
 // One exploit verdict per asset: confirmed | needs_checking | not_assessed | clear.
 // "clear" means assessed (software + version) with no tracked exploit applying —
