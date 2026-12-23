@@ -1256,6 +1256,7 @@ function threatCounts5(assets, profiles) {
 }
 // The next concrete step for one (asset, threat, verdict). Policy, not a guess.
 function nextAction5(state, atype, own, mde, prof) {
+  if (state === "takeover") return "Remove the DNS record or reclaim the target";
   if (own === "third_party") return "Request confirmation from hoster";
   if (state === "coverage") return "Onboard to Defender (MDE)";
   if (state === "confirmed") {
@@ -1271,6 +1272,7 @@ function nextAction5(state, atype, own, mde, prof) {
 // Rank weight — known-exploited, then confirmed, internet-facing, ours, no MDE.
 function actionScore5(state, own, mde, inet, prof) {
   let s = 0;
+  if (state === "takeover") s += 650;  // a live subdomain-takeover risk — act now
   if (state === "confirmed" && prof && prof.exploited) s += 1000;
   if (state === "confirmed") s += 500;
   if (state === "needs_checking") s += 200;
@@ -1281,8 +1283,10 @@ function actionScore5(state, own, mde, inet, prof) {
   return s;
 }
 function makeItem5(a, prof, state, evidence, own, atype, mde, inet) {
-  const label = prof ? (prof.name + (prof.cve ? ` · ${prof.cve}` : "")) : "Defender coverage";
+  const label = prof ? (prof.name + (prof.cve ? ` · ${prof.cve}` : ""))
+              : state === "takeover" ? "Subdomain takeover" : "Defender coverage";
   const verdict = state === "coverage" ? "Coverage gap"
+                : state === "takeover" ? "Takeover risk"
                 : state === "confirmed" ? "Confirmed" : "Needs checking";
   return {
     asset: assetName5(a), assetObj: a, pid: prof ? prof.id : "", state,
@@ -1295,8 +1299,15 @@ function makeItem5(a, prof, state, evidence, own, atype, mde, inet) {
 }
 // The ranked action list: every asset/threat that is Confirmed or Needs checking,
 // plus owned assets with no Defender coverage. Patched/Not-detected never appear.
-function buildActionList5(assets, profiles) {
+function buildActionList5(assets, profiles, dangling = []) {
   const items = [];
+  // Dangling aliases (a CNAME to a target that no longer resolves) have no IP, so
+  // they never reach the asset loop — surface each as an Act-now takeover risk.
+  for (const h of dangling || []) {
+    const a = { host: h.hostname, ips: [], via: h.discovered_via || "", dns: "" };
+    items.push(makeItem5(a, null, "takeover", `dangling CNAME → ${h.cname || "unknown target"}`,
+                         "ours", "unknown", "", false));
+  }
   for (const a of assets) {
     const own = pick5(a.ips.map(r => r.ownership || ""), OWN5);
     const atype = pick5(a.ips.map(r => r.asset_type || ""), TYPE5);
@@ -1483,7 +1494,7 @@ function tabBar() {
   const un = RUN.hosts.filter(h => !(h.ips || []).length).length;
   const dangling = RUN.hosts.filter(h => h.dangling).length;
   const warn = dangling ? ` <span class="dangling" title="${dangling} dangling CNAME(s) — takeover risk">⚠</span>` : "";
-  const acts = THREATS.length ? buildActionList5(buildAssets(), THREATS).length : 0;
+  const acts = buildActionList5(buildAssets(), THREATS, (RUN.hosts || []).filter(h => h.dangling)).length;
   return `<div class="tabbar">
     <div class="tb ${TAB === 'actnow' ? 'on' : ''}" onclick="setTab('actnow')">Act now<span class="c">${acts}</span></div>
     <div class="tb ${TAB === 'inventory' ? 'on' : ''}" onclick="setTab('inventory')">Inventory</div>
@@ -1747,7 +1758,7 @@ function invFilterBar() {
 // ── Act now: the ranked worklist, most-actionable first, with CSV export ─────
 let LAST_ACTIONS = [];
 function renderActNow() {
-  const items = buildActionList5(buildAssets(), THREATS);
+  const items = buildActionList5(buildAssets(), THREATS, (RUN.hosts || []).filter(h => h.dangling));
   LAST_ACTIONS = items;
   updateFilterStatus(items.length, "action");
   if (!items.length) {
@@ -1758,7 +1769,7 @@ function renderActNow() {
   // "no Defender device" never buries a confirmed CVE.
   const threats = items.filter(it => it.state !== "coverage");
   const gaps = items.filter(it => it.state === "coverage");
-  const pillCls = { confirmed: "cv-vuln", needs_checking: "cv-version", coverage: "cv-nodata" };
+  const pillCls = { confirmed: "cv-vuln", needs_checking: "cv-version", coverage: "cv-nodata", takeover: "cv-vuln" };
   const rowsOf = list => list.map(it => {
     const kev = it.exploited && it.state === "confirmed" ? ' <span class="kev">exploited</span>' : "";
     return `<tr>
@@ -1783,7 +1794,8 @@ function renderActNow() {
     ${section("Coverage gaps", "Owned assets with no Defender device — onboard to see their risk", gaps)}`;
 }
 function downloadActionCsv() {
-  const csv = actionCsv5(LAST_ACTIONS.length ? LAST_ACTIONS : buildActionList5(buildAssets(), THREATS));
+  const csv = actionCsv5(LAST_ACTIONS.length ? LAST_ACTIONS
+    : buildActionList5(buildAssets(), THREATS, (RUN.hosts || []).filter(h => h.dangling)));
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

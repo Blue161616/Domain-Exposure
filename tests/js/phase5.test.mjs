@@ -91,6 +91,24 @@ test("ranking: exploited-confirmed, then confirmed, then needs-checking, then co
   assert.deepEqual(order, ["kev", "conf", "need", "gap"]);
 });
 
+test("a dangling alias becomes an Act-now takeover item", () => {
+  const items = api.buildActionList5([], [], [
+    { hostname: "demo-takeover.blue16.nl", cname: "bucket.s3.amazonaws.com", discovered_via: "dns" },
+  ]);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].state, "takeover");
+  assert.equal(items[0].verdict, "Takeover risk");
+  assert.equal(items[0].asset, "demo-takeover.blue16.nl");
+  assert.equal(items[0].nextAction, "Remove the DNS record or reclaim the target");
+});
+
+test("a takeover risk outranks a coverage gap", () => {
+  const assets = [asset([ip({ ownership: "ours", mde_status: "mde_missing", threats: {} })], "gap")];
+  const dangling = [{ hostname: "t.blue16.nl", cname: "x.s3.amazonaws.com" }];
+  const order = api.buildActionList5(assets, PROFILES, dangling).map(i => i.asset);
+  assert.deepEqual(order, ["t.blue16.nl", "gap"]);
+});
+
 test("next action: network device with an exploited CVE gets the vendor-patch step", () => {
   const a = asset([ip({ asset_type: "network_device", threats: { t1: verdict("confirmed", { exploited: true }) } })], "fw");
   const [item] = api.buildActionList5([a], [PROFILES[0]]);
