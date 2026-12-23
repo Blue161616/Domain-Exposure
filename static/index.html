@@ -349,6 +349,14 @@
   .cvesrc { font-size: 9px; color: #6e7681; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
   .dmuted { color: var(--muted); font-size: 12px; }
   .dnote { color: #d29922; font-size: 12px; }
+  .cvegrps { display: flex; flex-direction: column; gap: 7px; }
+  .cvegrp { border: 1px solid var(--border); border-radius: 7px; padding: 7px 9px; background: rgba(255,255,255,.015); }
+  .cvegrp-h { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .cvegrp-h .csw { font-weight: 600; color: var(--text); flex: 1; min-width: 0; }
+  .cvegrp-n { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .cvegrp-b { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .cvetop { margin-left: 2px; color: var(--muted); font-size: 11px; }
+  .cvetop .cid { color: var(--text); font-family: var(--mono); }
   /* ── Row overview (conclusion + exploit cards + grouped host rows) ── */
   .ovw { margin: 4px 0 14px; }
   .ovw-head h2 { font-size: 20px; margin: 0 0 4px; color: var(--text); font-weight: 700; }
@@ -1549,15 +1557,41 @@ function assetDetail(a) {
   const mdeCves = new Set(mdeV.map(v => v.cve));
   const extOnly = extV.filter(c => !mdeCves.has(c));
   if (mdeV.length || extOnly.length) {
-    const items = [];
-    mdeV.forEach(v => items.push(`<div class="cveitem"><span class="cid">${esc(v.cve)}</span>`
-      + `<span class="csw">${esc([v.software, v.version].filter(Boolean).join(" "))}</span>`
-      + (v.severity ? `<span class="sevchip ${sevClass(v.severity)}">${esc(v.severity)}</span>` : "")
-      + `<span class="cvesrc" title="Microsoft Defender vulnerability management">Defender</span></div>`));
-    extOnly.forEach(c => items.push(`<div class="cveitem"><span class="cid">${esc(c)}</span>`
-      + `<span class="csw"></span>`
-      + `<span class="cvesrc" title="Shodan InternetDB — external view">Shodan</span></div>`));
-    secs.push(`<div class="dsec"><h4>Known CVEs (${mdeV.length + extOnly.length})</h4><div class="cvelist">${items.join("")}</div></div>`);
+    // Grouped by software: severity counts + the single worst CVE, so a host with
+    // hundreds of CVEs stays readable (the full per-CVE list would be unusable).
+    const SEV_ORDER = ["critical", "high", "medium", "low"];
+    const sevRank = s => { const i = SEV_ORDER.indexOf(String(s || "").toLowerCase()); return i < 0 ? 99 : i; };
+    const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const groups = new Map();
+    mdeV.forEach(v => {
+      const sw = [v.software, v.version].filter(Boolean).join(" ") || "Unknown software";
+      if (!groups.has(sw)) groups.set(sw, { counts: {}, top: null, total: 0 });
+      const g = groups.get(sw);
+      g.counts[String(v.severity || "unknown").toLowerCase()] = (g.counts[String(v.severity || "unknown").toLowerCase()] || 0) + 1;
+      g.total++;
+      if (!g.top || sevRank(v.severity) < sevRank(g.top.severity)) g.top = v;
+    });
+    const ordered = [...groups.entries()].sort((x, y) =>
+      sevRank(x[1].top && x[1].top.severity) - sevRank(y[1].top && y[1].top.severity) || y[1].total - x[1].total);
+    const rows = ordered.map(([sw, g]) => {
+      const chips = SEV_ORDER.filter(s => g.counts[s]).map(s =>
+        `<span class="sevchip ${sevClass(s)}">${g.counts[s]} ${cap(s)}</span>`).join("");
+      const otherN = Object.keys(g.counts).filter(s => !SEV_ORDER.includes(s)).reduce((n, s) => n + g.counts[s], 0);
+      const otherChip = otherN ? `<span class="sevchip sev-unknown">${otherN} other</span>` : "";
+      const top = g.top ? `<span class="cvetop">worst <span class="cid">${esc(g.top.cve)}</span>`
+        + (g.top.severity ? ` <span class="sevchip ${sevClass(g.top.severity)}">${esc(g.top.severity)}</span>` : "") + `</span>` : "";
+      return `<div class="cvegrp"><div class="cvegrp-h"><span class="csw">${esc(sw)}</span>`
+        + `<span class="cvegrp-n">${g.total} CVE${g.total === 1 ? "" : "s"}</span>`
+        + `<span class="cvesrc" title="Microsoft Defender vulnerability management">Defender</span></div>`
+        + `<div class="cvegrp-b">${chips}${otherChip}${top}</div></div>`;
+    }).join("");
+    const extNote = extOnly.length
+      ? `<div class="cvegrp"><div class="cvegrp-h"><span class="csw">External view</span>`
+        + `<span class="cvegrp-n">${extOnly.length}</span>`
+        + `<span class="cvesrc" title="Shodan InternetDB — external view">Shodan</span></div>`
+        + `<div class="cvegrp-b"><span class="dmuted">${extOnly.slice(0, 8).map(esc).join(", ")}${extOnly.length > 8 ? ` +${extOnly.length - 8} more` : ""}</span></div></div>`
+      : "";
+    secs.push(`<div class="dsec"><h4>Known CVEs (${mdeV.length + extOnly.length})</h4><div class="cvegrps">${rows}${extNote}</div></div>`);
   } else {
     const hasSw = a.ips.some(r => (r.software || []).length || (r.mde_software || []).length);
     const line = hasSw
