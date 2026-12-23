@@ -414,6 +414,32 @@
   .xb-unknown { background: rgba(210,153,34,.10); color: #e3b341; border: 1px dashed rgba(210,153,34,.45); font-family: inherit; }
   .hnext { margin: 2px 0 10px; font-size: 13px; color: var(--text); }
   .mergefoot { color: var(--muted); font-size: 12px; margin: 10px 2px; font-style: italic; }
+  /* ── Landing explainer diagram ─────────────────────────────────────────── */
+  .lh { max-width: 1000px; margin: 18px auto 0; padding: 0 8px; }
+  .lh-title { text-align: center; color: var(--text); font-size: 16px; font-weight: 700; letter-spacing: .2px; }
+  .lh-sub { text-align: center; color: var(--muted); font-size: 12.5px; margin: 5px 0 14px; }
+  .lh svg { width: 100%; height: auto; display: block; }
+  .lh .node { fill: var(--panel); stroke: var(--border); stroke-width: 1; }
+  .lh .nlabel { fill: var(--text); font: 600 13px var(--mono); }
+  .lh .elabel { fill: var(--text); font: 600 12.5px "IBM Plex Sans", sans-serif; }
+  .lh .ip { fill: var(--accent-2); font: 500 12px var(--mono); }
+  .lh .cap { fill: var(--muted); font: 600 10px "IBM Plex Sans", sans-serif; letter-spacing: .6px; }
+  .lh .wire { fill: none; stroke-width: 2; stroke-linecap: round; opacity: .9; }
+  .lh .w-owned { stroke: #3fb950; } .lh .w-hosted { stroke: #8b949e; } .lh .w-unknown { stroke: #d29922; }
+  .lh .flow { stroke-dasharray: 5 9; animation: lhflow 1.05s linear infinite; }
+  @keyframes lhflow { to { stroke-dashoffset: -28; } }
+  .lh .env-owned  { fill: rgba(46,160,67,.12);  stroke: rgba(46,160,67,.55); stroke-width: 1.3; }
+  .lh .env-hosted { fill: rgba(139,148,158,.12); stroke: rgba(139,148,158,.55); stroke-width: 1.3; }
+  .lh .env-unknown{ fill: rgba(210,153,34,.12);  stroke: rgba(210,153,34,.55); stroke-width: 1.3; }
+  .lh .dot-owned { fill: #3fb950; } .lh .dot-hosted { fill: #c9d1d9; } .lh .dot-unknown { fill: #d29922; }
+  .lh .domain { animation: lhpulse 2.6s ease-in-out infinite; }
+  @keyframes lhpulse { 0%,100% { opacity: .78; } 50% { opacity: 1; } }
+  .lh-legend { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap;
+    margin: 12px 0 2px; color: var(--muted); font-size: 11.5px; }
+  .lh-legend b { font-weight: 600; }
+  .lh-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; font-style: normal; }
+  .lh-hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 12px; }
+  @media (prefers-reduced-motion: reduce) { .lh .flow { animation: none; } .lh .domain { animation: none; } }
 </style>
 </head>
 <body>
@@ -2016,7 +2042,64 @@ document.getElementById("search").addEventListener("input", e => {
   SEARCH = e.target.value.trim().toLowerCase();
   if (RUN) renderTable();
 });
-updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth();
+// ── Landing explainer: one domain, its names, the IPs they resolve to, and who
+// owns each address. Drawn into #result before a scan; render() overwrites it
+// with results, so it disappears the moment a scan loads.
+function _lhChip(x, yc, w, cls, label, tcls) {
+  return `<rect class="${cls}" x="${x}" y="${yc - 17}" width="${w}" height="34" rx="8"/>`
+    + `<text class="${tcls}" x="${x + w / 2}" y="${yc + 4.5}" text-anchor="middle">${label}</text>`;
+}
+function landingHero() {
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const flows = [
+    { sub: "www",    ip: "20.50.1.10",  env: "Azure — Owned",       own: "owned"   },
+    { sub: "api",    ip: "20.60.2.20",  env: "Azure — Owned",       own: "owned"   },
+    { sub: "vpn",    ip: "192.0.2.10",  env: "On-premises — Owned", own: "owned"   },
+    { sub: "shop",   ip: "203.0.113.5", env: "Third-party — Hosted", own: "hosted" },
+    { sub: "legacy", ip: "45.11.20.7",  env: "Unknown owner",       own: "unknown" },
+  ];
+  const laneY = [54, 121, 188, 255, 322];
+  const DOM_X = 24, DOM_W = 120, DOM_CY = 188;
+  const SUB_X = 180, SUB_W = 110, IP_X = 424, IP_W = 132, ENV_X = 720, ENV_W = 256;
+  let wires = "", dots = "", chips = "";
+  flows.forEach((f, i) => {
+    const y = laneY[i], c = f.own;
+    const p1 = `M ${DOM_X + DOM_W} ${DOM_CY} C ${DOM_X + DOM_W + 34} ${DOM_CY}, ${SUB_X - 34} ${y}, ${SUB_X} ${y}`;
+    const p2 = `M ${SUB_X + SUB_W} ${y} L ${IP_X} ${y}`;
+    const p3 = `M ${IP_X + IP_W} ${y} L ${ENV_X} ${y}`;
+    [p1, p2, p3].forEach(p => { wires += `<path class="wire w-${c} flow" d="${p}"/>`; });
+    if (!reduce) [p1, p2, p3].forEach((p, k) =>
+      dots += `<circle r="3.2" class="dot-${c}"><animateMotion dur="${1.7 + k * 0.2}s" begin="${i * 0.14}s" repeatCount="indefinite" path="${p}"/></circle>`);
+    chips += _lhChip(SUB_X, y, SUB_W, "node", f.sub, "nlabel");
+    chips += _lhChip(IP_X, y, IP_W, "node", f.ip, "ip");
+    chips += _lhChip(ENV_X, y, ENV_W, `node env-${c}`, f.env, "elabel");
+  });
+  const domain = `<rect class="node domain" x="${DOM_X}" y="${DOM_CY - 54}" width="${DOM_W}" height="108" rx="12"/>`
+    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY - 2}" text-anchor="middle">contoso</text>`
+    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY + 18}" text-anchor="middle">.com</text>`;
+  const caps = `<text class="cap" x="${DOM_X + DOM_W / 2}" y="16" text-anchor="middle">YOUR DOMAIN</text>`
+    + `<text class="cap" x="${SUB_X + SUB_W / 2}" y="16" text-anchor="middle">SUBDOMAINS</text>`
+    + `<text class="cap" x="${IP_X + IP_W / 2}" y="16" text-anchor="middle">RESOLVE TO IP</text>`
+    + `<text class="cap" x="${ENV_X + ENV_W / 2}" y="16" text-anchor="middle">WHERE IT LIVES · WHO OWNS IT</text>`;
+  const svg = `<svg viewBox="0 0 1000 360" role="img" aria-label="A domain's subdomains resolve to IP addresses hosted on-premises, in Azure, by third parties, or an unknown owner.">`
+    + wires + dots + domain + chips + caps + `</svg>`;
+  return `<div class="lh">
+    <div class="lh-title">One domain, many homes</div>
+    <div class="lh-sub">Domain Exposure maps every name you own to the IP it resolves to — and who owns that address.</div>
+    ${svg}
+    <div class="lh-legend">
+      <span><i style="background:#3fb950"></i><b>Owned</b> — on-prem &amp; Azure you control</span>
+      <span><i style="background:#8b949e"></i><b>Third-party</b> — hosted by a provider</span>
+      <span><i style="background:#d29922"></i><b>Unknown</b> — owner to confirm</span>
+    </div>
+    <div class="lh-hint">Load your exports or sign in and scan — or press <b>Demo</b> above to try it with sample data.</div>
+  </div>`;
+}
+function renderLanding() {
+  const el = document.getElementById("result");
+  if (el && !RUN) el.innerHTML = landingHero();
+}
+updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth(); renderLanding();
 </script>
 </body>
 </html>
