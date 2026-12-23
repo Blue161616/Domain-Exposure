@@ -29,6 +29,25 @@ def _ip_version(ip: str) -> int:
         return 4
 
 
+def short_name(name: str) -> str:
+    """A host's leading label, lower-cased — the part a Defender DeviceName and an
+    Azure VM name share (e.g. 'WWW01.corp.local' and 'WWW01' both → 'www01')."""
+    return (name or "").split(".")[0].strip().lower()
+
+
+def index_mde_by_name(mde_map: dict) -> dict:
+    """Index Defender devices by short host name. Defender keys devices by their
+    reported public IP, which for a VM behind a load balancer / NAT differs from
+    the inbound Azure public IP — so an Azure VM is matched to its device by name
+    when the IPs do not meet. First device of a given name wins."""
+    out: dict[str, dict] = {}
+    for info in mde_map.values():
+        key = short_name(info.get("device", ""))
+        if key:
+            out.setdefault(key, info)
+    return out
+
+
 def _in_trusted(ip: str, trusted_nets) -> str:
     try:
         addr = ipaddress.ip_address(ip)
@@ -47,10 +66,13 @@ def attribute_ip(
     trusted_nets: list,
     software_map: dict | None = None,
     vuln_map: dict | None = None,
+    mde_by_name: dict | None = None,
 ) -> IpRecord:
     """Build an attributed IpRecord for one IP. Maps are keyed by IP string;
     ``software_map`` (Defender TVM inventory) and ``vuln_map`` (Defender TVM
-    known CVEs) are keyed by lower-case device name."""
+    known CVEs) are keyed by lower-case device name. ``mde_by_name`` (from
+    :func:`index_mde_by_name`) lets an Azure VM whose public IP does not match a
+    Defender device be joined to one by device-name ↔ VM-name."""
     rec = IpRecord(ip=ip, version=_ip_version(ip))
 
     az = azure_map.get(ip)
@@ -67,6 +89,13 @@ def attribute_ip(
         rec.azure_backend_hosts = list(az.get("backend_hosts", []) or [])
 
     mde = mde_map.get(ip)
+    # No device at this IP, but this is an Azure VM and a Defender device carries
+    # the same host name — the VM's inbound IP and the device's reported public IP
+    # differ (load balancer / NAT). Join them by name so the VM shows as covered.
+    joined_by_name = False
+    if not mde and mde_by_name and rec.azure_vm_name:
+        mde = mde_by_name.get(short_name(rec.azure_vm_name))
+        joined_by_name = bool(mde)
     if mde:
         rec.mde_device = mde.get("device", "") or mde.get("computerDnsName", "") or "device"
         rec.mde_device_id = mde.get("device_id", "") or mde.get("deviceId", "")
@@ -74,6 +103,10 @@ def attribute_ip(
         rec.mde_onboarding = mde.get("onboarding", "") or mde.get("onboardingStatus", "")
         rec.mde_os = mde.get("os", "") or mde.get("osplatform", "")
         rec.mde_internet_facing = bool(mde.get("internet_facing"))
+        if joined_by_name:
+            rec.notes.append(
+                f"Defender device '{rec.mde_device}' matched by VM name — its "
+                "reported public IP differs from this resource's")
         if software_map:
             rec.mde_software = list(software_map.get(rec.mde_device.lower(), []))
         if vuln_map:
