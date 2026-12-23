@@ -395,6 +395,7 @@
   .risk-unknown { background: rgba(210,153,34,.16); color: #d29922; border: 1px solid rgba(210,153,34,.45); }
   .risk-ok { background: rgba(34,197,94,.13); color: #7ee2a8; border: 1px solid rgba(34,197,94,.35); }
   .morenames { font-size: 11px; color: var(--accent); cursor: help; }
+  .hostip { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
   .xcol { white-space: normal; }
   .xb { display: inline-block; margin: 1px 2px 1px 0; padding: 1px 6px; border-radius: 5px; font-size: 10px;
     font-weight: 600; font-family: var(--mono); white-space: nowrap; }
@@ -887,10 +888,9 @@ function render() {
   // the rows shown when it is clicked. IP totals ride along as a sub-line.
   const assets = buildAssets();
   renderOverview(assets);
-  const m = MODES[RUN.source_mode] || MODES.public;
-  const modeChip = `<div class="src" style="border-color:${m[1]};border-width:2px"><span class="dot" style="background:${m[1]}"></span><b>Data source:</b> ${m[0]}</div>`;
-  document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(sourceChip).join("")
-    + `<div class="src">apex${RUN.apexes.length>1?'es':''}: ${RUN.apexes.join(", ")||RUN.apex}</div>`;
+  // Short, one-line source chips. The data source (live/demo) and the apex are
+  // already in the subtitle above, so they are not repeated here.
+  document.getElementById("sources").innerHTML = RUN.sources.map(sourceChip).join("");
   renderTable();
   drawMap();
 }
@@ -990,14 +990,20 @@ async function drawMap() {
   }).join("");
 }
 
+// Short, friendly names for the source chips (the raw keys are long and noisy).
+const SOURCE_LABEL = {
+  azure_public_ips: "Azure", mde_internet_facing: "Defender", trusted_named_locations: "Entra",
+  mde_software: "Software", mde_vulns: "CVE", domains: "Domains", shodan_db: "Shodan",
+};
 function sourceChip(src) {
   const cls = src.status === "ok" ? "d-ok" : src.status === "not_authorised" ? "d-na" : src.status === "skipped" ? "d-skip" : "d-err";
-  let detail = src.status === "ok" ? `${src.count} found` : (src.reason || src.status);
+  const label = SOURCE_LABEL[src.name] || src.name;
+  let detail = src.status === "ok" ? `${src.count}` : (src.reason || src.status);
   if (src.status === "ok" && src.missing_fields && src.missing_fields.length) {
     detail += ` · <span class="miss" title="This export does not carry these columns — update the script to include them">missing: ${src.missing_fields.join(", ")}</span>`;
   }
   const age = IMPORT_AGE[src.name] ? ` · <span class="age">exported ${agoLabel(IMPORT_AGE[src.name])}</span>` : "";
-  return `<div class="src"><span class="dot ${cls}"></span><b>${src.name}</b> — ${detail}${age}</div>`;
+  return `<div class="src" title="${esc(src.name)}"><span class="dot ${cls}"></span><b>${label}</b> — ${detail}${age}</div>`;
 }
 async function loadLiveSources() {
   const box = document.getElementById("live-sources");
@@ -1702,7 +1708,9 @@ function hostRow(a, it) {
   const names = (a.names && a.names.length) ? a.names : [a.host || "— (no hostname)"];
   const more = names.length > 1
     ? ` <span class="morenames" title="${esc(names.join(", "))}">+${names.length - 1} name${names.length - 1 === 1 ? "" : "s"}</span>` : "";
-  const hostHtml = `<span class="caret">▸</span><b>${esc(names[0])}</b>${more}${a.dangling ? ` <span class="dangling">⚠ dangling</span>` : ""}`;
+  const ips = [...new Set(a.ips.map(r => r.ip))];
+  const ipLine = ips.length ? `<div class="hostip">${esc(ips[0])}${ips.length > 1 ? ` <span class="muted">+${ips.length - 1}</span>` : ""}</div>` : "";
+  const hostHtml = `<span class="caret">▸</span><b>${esc(names[0])}</b>${more}${a.dangling ? ` <span class="dangling">⚠ dangling</span>` : ""}${ipLine}`;
   let runsOn, defender, software, exploits;
   if (a.dangling) {
     runsOn = `<span class="muted">CNAME → ${esc(a.cname || "unknown target")}</span>`;
