@@ -147,19 +147,23 @@ test("matrix: groups cover every asset and no software means unknown, not clear"
     mk("ours", "mde_missing", "not_detected", ["nginx 1.24"]),
     mk("unclear", "third_party", "not_detected"),
     mk("third_party", "third_party", "confirmed", ["IIS 10.0"]),
+    mk("third_party", "not_applicable", "not_detected", [], { saas_service: "Exchange Online" }),
   ];
   const m = api.topMatrix5(assets, [{ id: "t" }]);
-  // Columns: Internal (covered + uncovered merged), Microsoft 365, Ownership unclear, Partner.
+  // Columns: Internal (covered + uncovered merged), Ownership unclear, Partner (M365 merged in).
   assert.deepEqual(m.groups.map(g => g.label),
-    ["Internal", "Microsoft 365", "Ownership unclear", "Partner"]);
-  assert.deepEqual(m.groups.map(g => g.total), [4, 0, 1, 1]);   // the 4 internal assets are one column now
+    ["Internal", "Ownership unclear", "Partner"]);
+  assert.deepEqual(m.groups.map(g => g.total), [4, 1, 2]);   // M365 + the other partner share one column
   // The Defender split survives as counts on the merged Internal column.
   assert.equal(m.groups[0].mdeCovered, 2);
   assert.equal(m.groups[0].mdeUncovered, 2);
+  // The Microsoft 365 / other split survives as counts on the merged Partner column.
+  assert.equal(m.groups[2].saasYes, 1);
+  assert.equal(m.groups[2].saasNo, 1);
   // Verdicts aggregate across the whole Internal column; no-software assets stay unknown, not clear.
   assert.deepEqual(m.groups[0].threats.t, { confirmed: 0, needs_checking: 1, patched: 1, unknown: 1 });
-  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [1, 0, 1, 0]);
-  assert.equal(m.groups[3].threats.t.confirmed, 1);               // Partner column (was index 4)
+  assert.deepEqual(m.groups.map(g => g.threats.t.unknown), [1, 1, 1]);
+  assert.equal(m.groups[2].threats.t.confirmed, 1);               // Partner column (now index 2)
   assert.equal(m.groups[0].cves, 1);
   // noInventory is still only the in-Defender assets lacking TVM data, not every internal one.
   assert.equal(m.noInventory, 1);
@@ -227,7 +231,7 @@ test("sevClass maps only the known Defender levels, else unknown", () => {
   assert.equal(detApi.sevClass("bogus"), "sev-unknown");
 });
 
-test("matrix: a Microsoft 365 endpoint lands in its own column, not Partner", () => {
+test("matrix: a Microsoft 365 endpoint merges into Partner, split out by a tag count", () => {
   const mk = (over) => ({ host: "h", ips: [{ ownership: "third_party", mde_status: "not_applicable",
     software: [], threats: { t: { verdict: "not_detected" } }, ...over }] });
   const m365 = mk({ saas_service: "Exchange Online" });
@@ -235,7 +239,10 @@ test("matrix: a Microsoft 365 endpoint lands in its own column, not Partner", ()
   assert.equal(api.isM365(m365), true);
   assert.equal(api.isM365(partner), false);
   const m = api.topMatrix5([m365, partner], [{ id: "t" }]);
-  const byLabel = Object.fromEntries(m.groups.map(g => [g.label, g.total]));
-  assert.equal(byLabel["Microsoft 365"], 1);   // the Exchange Online endpoint
-  assert.equal(byLabel["Partner"], 1);         // the other third party only
+  const byLabel = Object.fromEntries(m.groups.map(g => [g.label, g]));
+  assert.equal(byLabel["Microsoft 365"], undefined);   // no separate column any more
+  const p = byLabel["Partner"];
+  assert.equal(p.total, 2);                     // both third parties share the column
+  assert.equal(p.saasYes, 1);                   // the Exchange Online endpoint, by tag
+  assert.equal(p.saasNo, 1);                    // the other third party
 });
