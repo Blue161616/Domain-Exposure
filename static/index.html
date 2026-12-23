@@ -394,6 +394,9 @@
   .risk-low { background: rgba(110,118,129,.14); color: #8b949e; border: 1px solid rgba(110,118,129,.4); }
   .risk-unknown { background: rgba(210,153,34,.16); color: #d29922; border: 1px solid rgba(210,153,34,.45); }
   .risk-ok { background: rgba(34,197,94,.13); color: #7ee2a8; border: 1px solid rgba(34,197,94,.35); }
+  .risk-ports { background: rgba(240,136,62,.16); color: #f0883e; border: 1px solid rgba(240,136,62,.5); }
+  .risk-cve { background: rgba(240,136,62,.16); color: #f0883e; border: 1px solid rgba(240,136,62,.5); }
+  .risk-notassessed { background: rgba(210,153,34,.12); color: #e3b341; border: 1px dashed rgba(210,153,34,.45); }
   .morenames { font-size: 11px; color: var(--accent); cursor: help; }
   .hostip { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
   .xcol { white-space: normal; }
@@ -1107,6 +1110,7 @@ function mdeCell(a) {
   const reason = (rec.mde_reason || "").replace(/"/g, "&quot;");
   let html = `<span class="pill mde-${st}" title="${reason}">${label}</span>`;
   if (st === "covered" && rec.mde_device) html += `<div class="bk">✓ ${rec.mde_device}</div>`;
+  if (/appliance/i.test(rec.mde_reason || "")) html += `<div class="bk">Likely appliance — confirm type</div>`;
   // WAF/LB backends are judged on their own.
   const backends = a.ips.flatMap(r => r.backends || []);
   backends.forEach(b => {
@@ -1272,6 +1276,7 @@ function threatCounts5(assets, profiles) {
 // The next concrete step for one (asset, threat, verdict). Policy, not a guess.
 function nextAction5(state, atype, own, mde, prof) {
   if (state === "takeover") return "Remove the DNS record or reclaim the target";
+  if (state === "identify") return "Identify the asset, then confirm coverage";
   if (own === "third_party") return "Request confirmation from hoster";
   if (state === "coverage") return "Onboard to Defender (MDE)";
   if (state === "confirmed") {
@@ -1295,12 +1300,14 @@ function actionScore5(state, own, mde, inet, prof) {
   if (own === "ours") s += 60;
   if (mde === "mde_missing" || mde === "identify_first") s += 40;
   if (state === "coverage") s += 30;
+  if (state === "identify") s += 20;  // coverage unconfirmed — below a real gap
   return s;
 }
 function makeItem5(a, prof, state, evidence, own, atype, mde, inet) {
   const label = prof ? (prof.name + (prof.cve ? ` · ${prof.cve}` : ""))
               : state === "takeover" ? "Subdomain takeover" : "Defender coverage";
   const verdict = state === "coverage" ? "Coverage gap"
+                : state === "identify" ? "Coverage unconfirmed"
                 : state === "takeover" ? "Takeover risk"
                 : state === "confirmed" ? "Confirmed" : "Needs checking";
   return {
@@ -1336,8 +1343,14 @@ function buildActionList5(assets, profiles, dangling = []) {
         items.push(makeItem5(a, p, v.state, v.detail, own, atype, mde, inet));
       }
     }
-    if (!hasThreat && own === "ours" && (mde === "mde_missing" || mde === "identify_first")) {
-      items.push(makeItem5(a, null, "coverage", "Owned asset with no Defender device", own, atype, mde, inet));
+    if (!hasThreat && own === "ours") {
+      // A confirmed host with no device is a real gap; an unconfirmed type is
+      // "identify first", not a gap — don't claim a gap we can't stand behind.
+      if (mde === "mde_missing") {
+        items.push(makeItem5(a, null, "coverage", "Owned asset with no Defender device", own, atype, mde, inet));
+      } else if (mde === "identify_first") {
+        items.push(makeItem5(a, null, "identify", "Owned asset, type not confirmed", own, atype, mde, inet));
+      }
     }
   }
   items.sort((x, y) => y.score - x.score || (x.asset > y.asset ? 1 : x.asset < y.asset ? -1 : 0));
@@ -1387,20 +1400,49 @@ function hostActionMap(actions) {
   for (const it of actions) if (!(it.asset in m)) m[it.asset] = it;
   return m;
 }
-const RISK_LABEL = { crit: "Critical", high: "High", med: "Check", low: "Gap", unknown: "Identify", ok: "OK" };
+const RISK_LABEL = { crit: "Critical", high: "High", med: "Check", low: "Gap",
+                     unknown: "Identify", ports: "Review", cve: "Review",
+                     notassessed: "Not assessed", ok: "OK" };
+// Ports that expose a service a CISO would want justified on an internet-facing
+// host. One configurable list; a mail host may keep its mail ports (see below).
+const RISKY_PORTS = {
+  1433: "MSSQL", 3306: "MariaDB/MySQL", 5432: "PostgreSQL", 1521: "Oracle DB",
+  27017: "MongoDB", 6379: "Redis", 21: "FTP", 22: "SSH", 3389: "RDP", 445: "SMB",
+  25: "SMTP", 110: "POP3", 143: "IMAP", 465: "SMTPS", 587: "SMTP", 993: "IMAPS",
+  995: "POP3S", 5985: "WinRM", 5986: "WinRM", 2375: "Docker API", 9200: "Elasticsearch",
+};
+const _MAIL_PORTS = new Set([25, 110, 143, 465, 587, 993, 995]);
+// Expected-service exception: a mail host may legitimately expose mail ports.
+function expectedService(a, port) {
+  if (!_MAIL_PORTS.has(port)) return false;
+  const names = (a.names || [a.host]).concat(a.ips.flatMap(r => [r.mde_device, ...(r.shodan_hostnames || [])]));
+  return names.some(n => /mail|smtp|\bmx\b|exch|owa|postfix|imap/i.test(String(n || "")));
+}
+// The risky ports an asset exposes, minus expected ones — sorted, for the reason.
+function riskyPorts(a) {
+  const ports = [...new Set(a.ips.flatMap(r => r.ports || []))];
+  return ports.filter(p => RISKY_PORTS[p] && !expectedService(a, p)).sort((x, y) => x - y);
+}
+function riskyPortsLabel(a) {
+  return riskyPorts(a).map(p => `${RISKY_PORTS[p]} ${p}`).join(", ") + " exposed";
+}
 function riskLevel(it, a) {
   if (it) {
     if (it.state === "confirmed" && it.exploited) return "crit";
     if (it.state === "confirmed" || it.state === "takeover") return "high";
     if (it.state === "needs_checking") return "med";
+    if (it.state === "identify") return "unknown";  // coverage unconfirmed / type unknown
     return "low";  // a Defender coverage gap
   }
-  // No action item is NOT the same as safe: an unconfirmed owner or an unknown
-  // Defender status must never read green ("Unknown is never shown as safe").
+  // No action item is NOT the same as safe. OK is earned: assessed, no open
+  // finding, no risky port, no known CVE. Anything short of that is never green.
   if (a) {
     const own = pick5(a.ips.map(r => r.ownership || ""), OWN5);
     const mde = pick5(a.ips.map(r => r.mde_status || ""), MDE5);
     if (own === "unclear" || mde === "unknown" || mde === "identify_first") return "unknown";
+    if (riskyPorts(a).length) return "ports";
+    if (a.ips.some(r => (r.mde_vulns || []).length || (r.vulns || []).length)) return "cve";
+    if (!assetSignal(a).assessed) return "notassessed";
   }
   return "ok";
 }
@@ -1743,9 +1785,20 @@ function hostRow(a, it) {
   const key = esc(assetKey(a));
   const isOpen = OPEN_ASSETS.has(assetKey(a));
   const lvl = riskLevel(it, a);
-  const why = it ? esc(it.verdict) : (lvl === "unknown" ? "Confirm owner" : "");
+  const cveN = a.dangling ? 0 : new Set(a.ips.flatMap(r =>
+    (r.mde_vulns || []).map(v => v.cve || v).concat(r.vulns || []))).size;
+  const why = it ? esc(it.verdict)
+    : lvl === "unknown" ? "Confirm owner"
+    : lvl === "ports" ? esc(riskyPortsLabel(a))
+    : lvl === "cve" ? `${cveN} known CVE${cveN === 1 ? "" : "s"}`
+    : lvl === "notassessed" ? "Software or version unknown"
+    : lvl === "ok" ? "No open finding"
+    : "";
+  const whyTitle = it ? esc(it.reason || it.threat)
+    : lvl === "ok" ? "Assessed, no open finding"
+    : "owner, coverage, ports or CVEs to review";
   const risk = `<span class="risk risk-${lvl}">${RISK_LABEL[lvl]}</span>`
-    + (why ? `<span class="risk-why" title="${it ? esc(it.reason || it.threat) : "owner or protection not confirmed"}">${why}</span>` : "");
+    + (why ? `<span class="risk-why" title="${whyTitle}">${why}</span>` : "");
   const names = (a.names && a.names.length) ? a.names : [a.host || "— (no hostname)"];
   const more = names.length > 1
     ? ` <span class="morenames" title="${esc(names.join(", "))}">+${names.length - 1} name${names.length - 1 === 1 ? "" : "s"}</span>` : "";
