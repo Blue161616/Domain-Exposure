@@ -349,6 +349,46 @@
   .cvesrc { font-size: 9px; color: #6e7681; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
   .dmuted { color: var(--muted); font-size: 12px; }
   .dnote { color: #d29922; font-size: 12px; }
+  /* ── Row overview (conclusion + exploit cards + grouped host rows) ── */
+  .ovw { margin: 4px 0 14px; }
+  .ovw-head h2 { font-size: 20px; margin: 0 0 4px; color: var(--text); font-weight: 700; }
+  .ovw-head p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  .xcards { display: flex; flex-wrap: wrap; gap: 10px; }
+  .xcard { display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-weight: 400;
+    padding: 10px 12px; min-width: 190px; max-width: 280px; cursor: pointer; color: var(--text); transition: border-color .12s, background .12s; }
+  .xcard:hover { border-color: var(--accent); }
+  .xcard.on { border-color: var(--accent); background: rgba(63,169,255,.1); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .xcard-h { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .xcard-n { font-weight: 700; font-size: 13px; }
+  .xcard .exp { display: inline-block; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+    padding: 1px 6px; border-radius: 4px; background: rgba(248,81,73,.18); color: #f85149; border: 1px solid rgba(248,81,73,.5); }
+  .xcard-c { font-size: 12px; color: var(--muted); }
+  .xcard-c .aff { color: #f85149; font-weight: 700; } .xcard-c .pat { color: #7ee2a8; font-weight: 700; }
+  .xcard-c .chk { color: #d29922; font-weight: 700; }
+  .xcard-f { font-family: var(--mono); font-size: 10px; color: #6e7681; margin-top: 5px; }
+  .hgroup { margin-bottom: 16px; }
+  .hgroup-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 6px; }
+  .hgroup-h h3 { margin: 0; font-size: 14px; color: var(--text); }
+  .hgroup-h .note { color: var(--muted); font-size: 12px; flex: 1; }
+  .hgroup-h .c { color: var(--accent); font-weight: 700; font-size: 13px; }
+  table.htable { width: 100%; }
+  .risk { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .risk-reason, .risk-why { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .risk-crit { background: rgba(248,81,73,.18); color: #f85149; border: 1px solid rgba(248,81,73,.5); }
+  .risk-high { background: rgba(240,136,62,.16); color: #f0883e; border: 1px solid rgba(240,136,62,.5); }
+  .risk-med { background: rgba(210,153,34,.16); color: #d29922; border: 1px solid rgba(210,153,34,.45); }
+  .risk-low { background: rgba(110,118,129,.14); color: #8b949e; border: 1px solid rgba(110,118,129,.4); }
+  .risk-unknown { background: rgba(210,153,34,.16); color: #d29922; border: 1px solid rgba(210,153,34,.45); }
+  .risk-ok { background: rgba(34,197,94,.13); color: #7ee2a8; border: 1px solid rgba(34,197,94,.35); }
+  .morenames { font-size: 11px; color: var(--accent); cursor: help; }
+  .xcol { white-space: normal; }
+  .xb { display: inline-block; margin: 1px 2px 1px 0; padding: 1px 6px; border-radius: 5px; font-size: 10px;
+    font-weight: 600; font-family: var(--mono); white-space: nowrap; }
+  .xb-conf { background: rgba(248,81,73,.16); color: #f85149; border: 1px solid rgba(248,81,73,.45); }
+  .xb-need { background: rgba(210,153,34,.14); color: #d29922; border: 1px solid rgba(210,153,34,.4); }
+  .hnext { margin: 2px 0 10px; font-size: 13px; color: var(--text); }
+  .mergefoot { color: var(--muted); font-size: 12px; margin: 10px 2px; font-style: italic; }
 </style>
 </head>
 <body>
@@ -600,7 +640,7 @@ function providerIcon(name) {
   if (!n || n === "unknown") return SERVER_GLYPH;
   return cloudGlyph("#8b95a5");
 }
-let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "live", SNIPS = {}, DOMAINS = [], TAB = "actnow", THREATS = [];
+let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "live", SNIPS = {}, DOMAINS = [], TAB = "all", THREATS = [];
 // Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
 let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" }, THREATFILTER = null;
 const OPEN_ASSETS = new Set();  // asset keys whose click-to-expand detail is open
@@ -833,7 +873,7 @@ function render() {
   // Count assets (not IPs), one per primary bucket, so each tile's number equals
   // the rows shown when it is clicked. IP totals ride along as a sub-line.
   const assets = buildAssets();
-  renderThreatTiles(assets);
+  renderOverview(assets);
   const m = MODES[RUN.source_mode] || MODES.public;
   const modeChip = `<div class="src" style="border-color:${m[1]};border-width:2px"><span class="dot" style="background:${m[1]}"></span><b>Data source:</b> ${m[0]}</div>`;
   document.getElementById("sources").innerHTML = modeChip + RUN.sources.map(sourceChip).join("")
@@ -930,6 +970,44 @@ function renderThreatTiles(assets) {
     <tbody><tr><th scope="row"><span class="lab">Software identified</span><span class="sub">the rest are unknown, not safe</span></th>${seen}</tr>
     <tr><th scope="row"><span class="lab">Known CVEs</span><span class="sub">matched on version, verify first</span></th>${cves}</tr>${rows}</tbody></table>
     <div class="foot">${warn}<span class="foot-r">${toggle}<button onclick="toggleMatrix()">Hide overview</button></span></div></div>`;
+}
+// The overview: a one-line conclusion, then one filter card per tracked web
+// exploit. Everything is derived from the live run — nothing is hard-coded.
+function renderOverview(assets) {
+  const el = document.getElementById("tiles");
+  const dangling = (RUN.hosts || []).filter(h => h.dangling);
+  const actions = buildActionList5(assets, THREATS, dangling);
+  const s = overviewStats(assets, actions, THREATS);
+  const headline = `${s.hosts} internet-facing host${s.hosts === 1 ? "" : "s"}, `
+    + (s.needAction ? `${s.needAction} need${s.needAction === 1 ? "s" : ""} action now` : "none need action now");
+  const affLine = s.affected
+    ? `${s.affected} host${s.affected === 1 ? " is" : "s are"} running a version affected by a tracked web exploit.`
+    : `Nothing is running a version affected by the tracked web exploits.`;
+  const chkLine = s.notChecked
+    ? ` ${s.notChecked} host${s.notChecked === 1 ? "" : "s"} could not be checked (version unknown).` : "";
+  const counts = threatCounts5(assets, THREATS);
+  const cards = THREATS.length ? THREATS.map(p => {
+    const c = counts[p.id];
+    const on = INVF.threat === p.id;
+    const exp = p.exploited ? `<span class="exp">Exploited</span>` : "";
+    const meta = esc([p.cve, p.fix_date && "fix " + p.fix_date].filter(Boolean).join(" · "));
+    return `<button class="xcard${on ? " on" : ""}" onclick="filterExploit('${p.id}')" aria-pressed="${on}">
+      <div class="xcard-h"><span class="xcard-n">${esc(p.name)}</span>${exp}</div>
+      <div class="xcard-c"><span class="aff">${c.confirmed}</span> affected · <span class="pat">${c.patched}</span> patched · <span class="chk">${c.needs_checking}</span> to check</div>
+      ${meta ? `<div class="xcard-f">${meta}</div>` : ""}</button>`;
+  }).join("") : `<span class="muted">No web-exploit profiles loaded.</span>`;
+  el.innerHTML = `<div class="ovw">
+    <div class="ovw-head"><h2>${esc(headline)}</h2><p>${esc(affLine)}${esc(chkLine)}</p></div>
+    <div class="xcards">${cards}</div></div>`;
+}
+// Clicking an exploit card filters the rows to hosts it affects or that could not
+// be checked for it (reuses the inventory threat filter). Click again to clear.
+function filterExploit(id) {
+  const next = INVF.threat === id ? "" : id;
+  INVF = { own: "", type: "", mde: "", threat: next, cve: false, sw: false, saas: "" };
+  THREATFILTER = null; FILTER = null;
+  if (TAB === "unresolved") TAB = "all";
+  render();
 }
 let SHOW_SOURCES = false;
 function toggleSources() { SHOW_SOURCES = !SHOW_SOURCES; render(); }
@@ -1044,7 +1122,8 @@ function buildAssets() {
   });
   // A hostname is a web property even if Shodan saw no ports (unknown, not absent);
   // a bare IP with no web port (RDP-only, or nothing) is not web exposure — drop it.
-  return assets.filter(a => a.host || hasWebPort(a));
+  // Then merge names that share an address into one host (one row per host).
+  return mergeHosts(assets.filter(a => a.host || hasWebPort(a)));
 }
 function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
 
@@ -1381,6 +1460,66 @@ function topMatrix5(assets, profiles) {
     ? internal.list.filter(a => mdeMatch5(a, "covered") && !any(a, "mde_software", "mde_vulns")).length : 0;
   return { groups, noInventory };
 }
+// ── Host merge + owner grouping + per-host risk, for the row overview (pure) ──
+// Names that share an IP address are one host shown under several names, so
+// collapse them into a single row (keeping every name and every address).
+function mergeHosts(assets) {
+  const parent = assets.map((_, i) => i);
+  const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
+  const union = (a, b) => { parent[find(a)] = find(b); };
+  const owner = new Map();
+  assets.forEach((a, i) => (a.ips || []).forEach(r => {
+    if (owner.has(r.ip)) union(i, owner.get(r.ip)); else owner.set(r.ip, i);
+  }));
+  const groups = new Map();
+  assets.forEach((a, i) => {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, { names: [], ipMap: new Map(), via: a.via, dns: a.dns });
+    const g = groups.get(root);
+    if (a.host) g.names.push(a.host);
+    (a.ips || []).forEach(r => g.ipMap.set(r.ip, r));
+    if (!g.dns && a.dns) g.dns = a.dns;
+  });
+  return [...groups.values()].map(g => {
+    const names = [...new Set(g.names)]
+      .sort((x, y) => (x.split(".").length - y.split(".").length) || (x.length - y.length) || (x < y ? -1 : x > y ? 1 : 0));
+    return { host: names[0] || "", names, via: g.via, dns: g.dns, ips: [...g.ipMap.values()] };
+  });
+}
+// Who fixes a host: Internal (ours), Partner (a hoster) or Unknown (owner unclear).
+const OWNER_GROUP = { ours: "internal", third_party: "partner", unclear: "unknown" };
+function hostOwnerGroup(a) { return OWNER_GROUP[pick5(a.ips.map(r => r.ownership || ""), OWN5)] || "unknown"; }
+// The worst action item per host — the list is already sorted worst-first.
+function hostActionMap(actions) {
+  const m = {};
+  for (const it of actions) if (!(it.asset in m)) m[it.asset] = it;
+  return m;
+}
+const RISK_LABEL = { crit: "Critical", high: "High", med: "Check", low: "Gap", unknown: "Identify", ok: "OK" };
+function riskLevel(it, a) {
+  if (it) {
+    if (it.state === "confirmed" && it.exploited) return "crit";
+    if (it.state === "confirmed" || it.state === "takeover") return "high";
+    if (it.state === "needs_checking") return "med";
+    return "low";  // a Defender coverage gap
+  }
+  // No action item is NOT the same as safe: an unconfirmed owner or an unknown
+  // Defender status must never read green ("Unknown is never shown as safe").
+  if (a) {
+    const own = pick5(a.ips.map(r => r.ownership || ""), OWN5);
+    const mde = pick5(a.ips.map(r => r.mde_status || ""), MDE5);
+    if (own === "unclear" || mde === "unknown" || mde === "identify_first") return "unknown";
+  }
+  return "ok";
+}
+// The conclusion numbers, all derived (never hard-coded): hosts, how many need
+// action, how many run an affected version, and how many could not be checked.
+function overviewStats(assets, actions, profiles) {
+  const affected = assets.filter(a => profiles.some(p => checkAssetProfile(a, p.id).state === "confirmed")).length;
+  const notChecked = assets.filter(a => profiles.some(p => checkAssetProfile(a, p.id).state === "needs_checking")).length;
+  const needAction = new Set(actions.map(it => it.asset)).size;
+  return { hosts: assets.length, needAction, affected, notChecked };
+}
 // ==== end Phase 5 pure ====
 function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
 function runCheck() {
@@ -1491,14 +1630,22 @@ function ipCell(a) {
 }
 
 function tabBar() {
+  const assets = buildAssets();
+  const dangling = (RUN.hosts || []).filter(h => h.dangling);
+  const actions = buildActionList5(assets, THREATS, dangling);
+  const acts = new Set(actions.map(it => it.asset)).size;
+  const g = { internal: 0, partner: 0, unknown: 0 };
+  assets.forEach(a => g[hostOwnerGroup(a)]++);
   const un = RUN.hosts.filter(h => !(h.ips || []).length).length;
-  const dangling = RUN.hosts.filter(h => h.dangling).length;
-  const warn = dangling ? ` <span class="dangling" title="${dangling} dangling CNAME(s) — takeover risk">⚠</span>` : "";
-  const acts = buildActionList5(buildAssets(), THREATS, (RUN.hosts || []).filter(h => h.dangling)).length;
+  const warn = dangling.length ? ` <span class="dangling" title="${dangling.length} dangling CNAME(s) — takeover risk">⚠</span>` : "";
+  const tb = (id, label, n) => `<div class="tb ${TAB === id ? 'on' : ''}" onclick="setTab('${id}')">${label}${n != null ? `<span class="c">${n}</span>` : ""}</div>`;
   return `<div class="tabbar">
-    <div class="tb ${TAB === 'actnow' ? 'on' : ''}" onclick="setTab('actnow')">Act now<span class="c">${acts}</span></div>
-    <div class="tb ${TAB === 'inventory' ? 'on' : ''}" onclick="setTab('inventory')">Inventory</div>
-    <div class="tb ${TAB === 'unresolved' ? 'on' : ''}" onclick="setTab('unresolved')">Unresolved<span class="c">${un}</span>${warn}</div>
+    ${tb("all", "All hosts", assets.length)}
+    ${tb("actnow", "Act now", acts)}
+    ${tb("internal", "Internal", g.internal)}
+    ${tb("partner", "Partner", g.partner)}
+    ${tb("unknown", "Unknown", g.unknown)}
+    ${tb("unresolved", "Unresolved", un)}${warn}
   </div>`;
 }
 function renderUnresolved() {
@@ -1635,10 +1782,9 @@ function renderTable() {
     document.getElementById("result").innerHTML = tabBar() + renderUnresolved();
     return;
   }
-  if (TAB === "actnow") {
-    document.getElementById("result").innerHTML = tabBar() + renderActNow();
-    return;
-  }
+  renderHosts();
+  return;
+  // eslint-disable-next-line no-unreachable -- legacy inventory body, removed in cleanup
   const rows = [];
   let shown = 0;
   const checkOn = !!CHECK;
@@ -1695,6 +1841,102 @@ function renderTable() {
     document.getElementById("threat-info").innerHTML = "";
   }
   updateFilterStatus(shown);
+}
+const GROUP_META = {
+  internal: { label: "Internal", sub: "you patch these" },
+  partner:  { label: "Partner", sub: "the hoster patches these" },
+  unknown:  { label: "Unknown", sub: "confirm the owner first" },
+};
+// A short label for the exploit badges in the row (the CVE, else the first word).
+function threatShort(p) { return p.cve || String(p.name || "").split(/[\s/]/)[0]; }
+// One host row + its inline detail panel. Columns: Risk · Host · Runs on ·
+// Defender · Software & CVEs · Latest exploits.
+function hostRow(a, it) {
+  const key = esc(assetKey(a));
+  const isOpen = OPEN_ASSETS.has(assetKey(a));
+  const lvl = riskLevel(it, a);
+  const why = it ? esc(it.verdict) : (lvl === "unknown" ? "Confirm owner" : "");
+  const risk = `<span class="risk risk-${lvl}">${RISK_LABEL[lvl]}</span>`
+    + (why ? `<span class="risk-why" title="${it ? esc(it.reason || it.threat) : "owner or protection not confirmed"}">${why}</span>` : "");
+  const names = (a.names && a.names.length) ? a.names : [a.host || "— (no hostname)"];
+  const more = names.length > 1
+    ? ` <span class="morenames" title="${esc(names.join(", "))}">+${names.length - 1} name${names.length - 1 === 1 ? "" : "s"}</span>` : "";
+  const hostHtml = `<span class="caret">▸</span><b>${esc(names[0])}</b>${more}${a.dangling ? ` <span class="dangling">⚠ dangling</span>` : shodanHostLine(a)}`;
+  let runsOn, defender, software, exploits;
+  if (a.dangling) {
+    runsOn = `<span class="muted">CNAME → ${esc(a.cname || "unknown target")}</span>`;
+    defender = software = exploits = '<span class="muted">—</span>';
+  } else {
+    runsOn = serverHostCell(a); defender = mdeCell(a); software = assetSoftwareCell(a);
+    exploits = THREATS.map(p => {
+      const v = checkAssetProfile(a, p.id);
+      if (v.state === "confirmed") return `<span class="xb xb-conf" title="${esc(p.name)}: ${esc(v.detail)}">${esc(threatShort(p))}${p.exploited ? " ⚡" : ""}</span>`;
+      if (v.state === "needs_checking") return `<span class="xb xb-need" title="${esc(p.name)}: ${esc(v.detail)}">${esc(threatShort(p))}?</span>`;
+      return "";
+    }).filter(Boolean).join("") || '<span class="muted">—</span>';
+  }
+  const next = it ? `<div class="hnext"><span class="muted">Next step:</span> <b>${esc(it.nextAction)}</b></div>` : "";
+  const detail = a.dangling
+    ? `<div class="dx-detail"><div class="dsec"><h4>Takeover risk</h4><span class="dnote">This name is a CNAME to <code>${esc(a.cname || "a target")}</code> that no longer resolves. Remove the DNS record or reclaim the target before someone else does.</span></div></div>`
+    : assetDetail(a);
+  return `<tr class="ar${isOpen ? " open" : ""}" data-k="${key}" onclick="toggleAsset(this,event)">
+    <td>${risk}</td><td>${hostHtml}</td><td>${runsOn}</td>
+    <td>${defender}</td><td class="sw-cell">${software}</td><td class="xcol">${exploits}</td></tr>
+    <tr class="detailrow${isOpen ? "" : " hidden"}" data-dk="${key}"><td colspan="6">${next}${detail}</td></tr>`;
+}
+// Footer: how many names + addresses collapsed into the hosts shown.
+function nameMergeFooter(assets) {
+  const names = RUN.hosts.filter(h => (h.ips || []).length).length;
+  const bareIps = assets.filter(a => !a.host).length;
+  const items = names + bareIps, hosts = assets.length;
+  if (items <= hosts) return "";
+  return `<div class="mergefoot">${items} names and addresses merged into ${hosts} host${hosts === 1 ? "" : "s"}.</div>`;
+}
+// The row overview: hosts grouped by who fixes them, highest risk first, with
+// the active tab, exploit card, search and CVE checker all applied.
+function renderHosts() {
+  const assets = buildAssets();
+  const dangling = (RUN.hosts || []).filter(h => h.dangling);
+  const actions = buildActionList5(assets, THREATS, dangling);
+  const byKey = hostActionMap(actions);
+  const checkOn = !!CHECK;
+  const affEl = document.getElementById("cve-affected");
+  const onlyAff = checkOn && affEl && affEl.checked;
+  const groups = { internal: [], partner: [], unknown: [] };
+  let shown = 0;
+  assets.forEach(a => {
+    const grp = hostOwnerGroup(a);
+    if ((TAB === "internal" || TAB === "partner" || TAB === "unknown") && grp !== TAB) return;
+    if (TAB === "actnow" && !(assetKey(a) in byKey)) return;
+    if (INVF.threat) { const st = checkAssetProfile(a, INVF.threat).state; if (st !== "confirmed" && st !== "needs_checking") return; }
+    if (SEARCH && !searchHit(assetHaystack(a), SEARCH)) return;
+    if (checkOn && onlyAff && !CV_AFFECTED.has(checkAsset(a).state)) return;
+    groups[grp].push(a);
+    shown++;
+  });
+  // Dangling aliases (takeover risk) have no address, so they are not "hosts" in
+  // the inventory — but they are real action items, so surface them in Act now.
+  if (TAB === "actnow" && !INVF.threat) {
+    dangling.forEach(h => {
+      if (SEARCH && !searchHit(h.hostname.toLowerCase(), SEARCH)) return;
+      groups.internal.push({ host: h.hostname, names: [h.hostname], ips: [], dangling: true, cname: h.cname });
+      shown++;
+    });
+  }
+  const scoreOf = a => { const it = byKey[assetKey(a)]; return it ? it.score : -1; };
+  Object.values(groups).forEach(list => list.sort((x, y) =>
+    scoreOf(y) - scoreOf(x) || (assetKey(x) > assetKey(y) ? 1 : assetKey(x) < assetKey(y) ? -1 : 0)));
+  const sections = ["internal", "partner", "unknown"].filter(k => groups[k].length).map(k => {
+    const meta = GROUP_META[k];
+    const rows = groups[k].map(a => hostRow(a, byKey[assetKey(a)])).join("");
+    return `<div class="hgroup"><div class="hgroup-h"><h3>${meta.label}</h3><span class="note">${meta.sub}</span><span class="c">${groups[k].length}</span></div>
+      <table class="htable"><thead><tr>
+        <th>Risk</th><th>Host</th><th>Runs on</th><th>Defender</th><th>Software &amp; CVEs</th><th>Latest exploits</th>
+      </tr></thead><tbody>${rows}</tbody></table></div>`;
+  }).join("");
+  updateFilterStatus(shown, "host");
+  const body = shown ? sections : `<div class="empty">No hosts match.</div>`;
+  document.getElementById("result").innerHTML = tabBar() + body + nameMergeFooter(assets);
 }
 function setTab(t) { TAB = t; render(); }
 function updateFilterStatus(shown, noun = "asset") {

@@ -23,7 +23,8 @@ const src = html.slice(start, end);
 const api = new Function(
   `${src}
    return { topMatrix5, mdeMatch5, saasMatch5, isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
-            actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5 };`
+            actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
+            mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -107,6 +108,54 @@ test("a takeover risk outranks a coverage gap", () => {
   const dangling = [{ hostname: "t.blue16.nl", cname: "x.s3.amazonaws.com" }];
   const order = api.buildActionList5(assets, PROFILES, dangling).map(i => i.asset);
   assert.deepEqual(order, ["t.blue16.nl", "gap"]);
+});
+
+// ── Row overview: host merge, owner grouping, per-host risk, conclusion ──────
+test("names that share an address merge into one host", () => {
+  const assets = [
+    asset([ip({ ip: "1.1.1.1" })], "www.ex"),
+    asset([ip({ ip: "1.1.1.1" })], "ex"),          // same IP → one host
+    asset([ip({ ip: "2.2.2.2" })], "api.ex"),      // different IP → its own host
+  ];
+  const merged = api.mergeHosts(assets);
+  assert.equal(merged.length, 2);
+  const shared = merged.find(h => h.ips.some(r => r.ip === "1.1.1.1"));
+  assert.deepEqual(shared.names.sort(), ["ex", "www.ex"]);
+  assert.equal(shared.host, "ex");             // apex (fewest labels) is the representative
+});
+
+test("owner grouping maps ownership to Internal / Partner / Unknown", () => {
+  assert.equal(api.hostOwnerGroup(asset([ip({ ownership: "ours" })])), "internal");
+  assert.equal(api.hostOwnerGroup(asset([ip({ ownership: "third_party" })])), "partner");
+  assert.equal(api.hostOwnerGroup(asset([ip({ ownership: "unclear" })])), "unknown");
+});
+
+test("risk: exploited-confirmed is critical, takeover high, needs-checking a check", () => {
+  assert.equal(api.riskLevel({ state: "confirmed", exploited: true }), "crit");
+  assert.equal(api.riskLevel({ state: "confirmed", exploited: false }), "high");
+  assert.equal(api.riskLevel({ state: "takeover" }), "high");
+  assert.equal(api.riskLevel({ state: "needs_checking" }), "med");
+  assert.equal(api.riskLevel({ state: "coverage" }), "low");
+});
+
+test("risk: a host with no action item is never 'ok' when the owner is unclear", () => {
+  // honesty: Unknown must not read as safe
+  assert.equal(api.riskLevel(null, asset([ip({ ownership: "unclear", mde_status: "unknown" })])), "unknown");
+  assert.equal(api.riskLevel(null, asset([ip({ ownership: "ours", mde_status: "covered" })])), "ok");
+});
+
+test("overview stats count affected and unchecked hosts distinctly", () => {
+  const assets = [
+    asset([ip({ threats: { t1: verdict("confirmed") } })], "aff"),
+    asset([ip({ threats: { t2: verdict("needs_checking") } })], "chk"),
+    asset([ip({ threats: { t1: verdict("patched") } })], "ok"),
+  ];
+  const actions = api.buildActionList5(assets, PROFILES);
+  const s = api.overviewStats(assets, actions, PROFILES);
+  assert.equal(s.hosts, 3);
+  assert.equal(s.affected, 1);
+  assert.equal(s.notChecked, 1);
+  assert.equal(s.needAction, new Set(actions.map(i => i.asset)).size);
 });
 
 test("next action: network device with an exploited CVE gets the vendor-patch step", () => {
