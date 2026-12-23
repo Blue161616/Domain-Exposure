@@ -171,6 +171,35 @@ def test_fetch_mde_vulns_matches_import_shape(monkeypatch):
     assert live["edge01"][0]["cve"] == "CVE-2026-105519"
 
 
+def test_owned_ips_scoped_to_tenant_domain():
+    """Owned Azure/Defender IPs that no hostname resolves to are surfaced only
+    when the scanned domain is this tenant's — a discovered host resolves to an
+    owned IP. Scanning a domain you don't own must not inject your own assets."""
+    from domainexp.pipeline import _surface_owned_ips
+    from domainexp.model import Run
+    from domainexp.classify import index_mde_by_name
+
+    azure_map = {
+        "20.1.2.3": {"name": "pip-a", "vm_name": "SRV-A"},
+        "20.9.9.9": {"name": "pip-b", "vm_name": "SRV-B"},  # owned, no DNS name
+    }
+    mde_by_name = index_mde_by_name({})
+
+    # Foreign domain: the discovered host resolves to a non-owned IP → inject none.
+    foreign = Run(id="r1", input_url="wortell.nl", apex="wortell.nl")
+    foreign.ip_records = {"203.0.113.9": attribute_ip("203.0.113.9", {}, {}, [])}
+    _surface_owned_ips(foreign, azure_map, {}, [], None, None, mde_by_name, {"203.0.113.9"})
+    assert "20.1.2.3" not in foreign.ip_records
+    assert "20.9.9.9" not in foreign.ip_records
+
+    # Your domain: a discovered host resolves to one of your Azure IPs → surface
+    # the rest of your owned IPs too.
+    yours = Run(id="r2", input_url="mine.example", apex="mine.example")
+    yours.ip_records = {"20.1.2.3": attribute_ip("20.1.2.3", azure_map, {}, [])}
+    _surface_owned_ips(yours, azure_map, {}, [], None, None, mde_by_name, {"20.1.2.3"})
+    assert "20.9.9.9" in yours.ip_records
+
+
 def test_mde_joins_to_azure_vm_by_name_when_ip_differs():
     """A VM behind a load balancer: Defender reports the device at its egress IP,
     not the inbound Azure public IP. The device-name ↔ VM-name join must still

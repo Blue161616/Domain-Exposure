@@ -216,6 +216,48 @@ def _surface_owned(ip: str, azure_map: dict, mde_map: dict) -> bool:
     return bool(mde_map.get(ip, {}).get("internet_facing"))
 
 
+def _tenant_touched(run, all_ips) -> bool:
+    """True when the scanned domain demonstrably belongs to the signed-in tenant:
+    a discovered host resolves to an owned (Azure/Defender) IP or a trusted named
+    location. Gates owned-IP surfacing so scanning a domain you do not own gets
+    none of your tenant's assets injected into its exposure picture."""
+    for ip in all_ips:
+        rec = run.ip_records.get(ip)
+        if rec and (rec.azure_resource_id or rec.mde_device or rec.named_location):
+            return True
+    return False
+
+
+def _surface_owned_ips(run, azure_map, mde_map, trusted_nets, software_map,
+                       vuln_map, mde_by_name, all_ips) -> None:
+    """Owned IPs (Azure public IPs, Defender devices) that no discovered hostname
+    resolves to still belong in the picture — but only when the scanned domain is
+    this tenant's (see _tenant_touched); otherwise a scan of someone else's domain
+    would list your own assets as its hosts.
+
+    Azure public IPs are allocated resources, so surface them all. For Defender,
+    surface only IPs flagged internet-facing: the shared corporate egress IP rides
+    on every device, so an unfiltered set can carry thousands of non-exposed IPs
+    that would flood the view (and the per-IP enrichers). Non-facing IPs still
+    match discovered hosts above, so monitoring coverage is unaffected."""
+    if not _tenant_touched(run, all_ips):
+        return
+    azure_vm_shorts = {short_name(v.get("vm_name", "")) for v in azure_map.values()}
+    azure_vm_shorts.discard("")
+    for ip in sorted(set(azure_map) | set(mde_map)):
+        if not ip or ip in run.ip_records:
+            continue
+        if not _surface_owned(ip, azure_map, mde_map):
+            continue
+        # A Defender device whose name matches an Azure VM is joined onto that
+        # VM's inbound row above — don't also surface its (egress) public IP.
+        if ip not in azure_map and short_name(mde_map.get(ip, {}).get("device", "")) in azure_vm_shorts:
+            continue
+        rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map, mde_by_name)
+        rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
+        run.ip_records[ip] = rec
+
+
 def _ip_to_hostnames(hosts) -> dict:
     """Map each IP to the hostnames that resolve to it (for type hints)."""
     out: dict[str, list[str]] = {}
@@ -289,30 +331,9 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         run.sources = results
         trusted_nets = build_trusted_networks(nl_ranges)
         mde_by_name = index_mde_by_name(mde_map)
-        azure_vm_shorts = {short_name(v.get("vm_name", "")) for v in azure_map.values()}
-        azure_vm_shorts.discard("")
         for ip in sorted(all_ips):
             run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map, mde_by_name)
-        # Owned IPs (Azure public IPs, Defender devices) that no discovered
-        # hostname resolves to still belong in the picture — show them too.
-        # Azure public IPs are allocated resources, so surface them all. For
-        # Defender, surface only IPs Defender flagged internet-facing: the shared
-        # corporate egress IP rides on every device, so an unfiltered export can
-        # carry thousands of non-exposed IPs that would flood the view (and the
-        # per-IP enrichers). Non-facing IPs still match discovered hosts above,
-        # so monitoring coverage is unaffected.
-        for ip in sorted(set(azure_map) | set(mde_map)):
-            if not ip or ip in run.ip_records:
-                continue
-            if not _surface_owned(ip, azure_map, mde_map):
-                continue
-            # A Defender device whose name matches an Azure VM is joined onto that
-            # VM's inbound row above — don't also surface its (egress) public IP.
-            if ip not in azure_map and short_name(mde_map.get(ip, {}).get("device", "")) in azure_vm_shorts:
-                continue
-            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map, mde_by_name)
-            rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
-            run.ip_records[ip] = rec
+        _surface_owned_ips(run, azure_map, mde_map, trusted_nets, software_map, vuln_map, mde_by_name, all_ips)
         _attach_geo(run.ip_records)
         _apply_geo_provider(run.ip_records)
         _attach_shodan(run.ip_records, run.apexes)
@@ -411,20 +432,9 @@ def demo_run() -> Run:
                                     dns_provider=demo_dns.get(registrable_domain(host), "")))
         all_ips.update(ips)
     mde_by_name = index_mde_by_name(mde_map)
-    azure_vm_shorts = {short_name(v.get("vm_name", "")) for v in azure_map.values()}
-    azure_vm_shorts.discard("")
     for ip in sorted(all_ips):
         run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map, mde_by_name)
-    # Owned IPs with no discovered hostname still appear, as their own asset.
-    for ip in sorted(set(azure_map) | set(mde_map)):
-        if ip in run.ip_records:
-            continue
-        # A Defender device joined onto an Azure VM by name isn't shown again here.
-        if ip not in azure_map and short_name(mde_map.get(ip, {}).get("device", "")) in azure_vm_shorts:
-            continue
-        rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map, mde_by_name)
-        rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
-        run.ip_records[ip] = rec
+    _surface_owned_ips(run, azure_map, mde_map, trusted_nets, None, vuln_map, mde_by_name, all_ips)
 
     demo_geo = {
         "20.50.1.10": (52.37, 4.90, "Netherlands", "Amsterdam"),
