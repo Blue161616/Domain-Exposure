@@ -128,6 +128,7 @@
   .xt button.covtag { display: inline-flex; align-items: center; font-family: var(--mono); font-size: 11px;
     font-weight: 600; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted); }
   .xt button.covtag.ok { color: #4ade80; border-color: rgba(74,222,128,.4); background: rgba(74,222,128,.1); }
+  .xt button.covtag.info { color: #7cc0ff; border-color: rgba(63,169,255,.4); background: rgba(63,169,255,.1); }
   .xt button.covtag:hover { text-decoration: underline; }
   .xt button.covtag.on { outline: 2px solid var(--accent); outline-offset: 1px; }
   .xt .exp { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em;
@@ -862,11 +863,20 @@ function renderThreatTiles(assets) {
   const covActive = (g, mde) => INVF.own === g.own && INVF.mde === mde && !THREATFILTER && !INVF.threat && !INVF.cve && !INVF.sw;
   const covSeg = (g, mde, cls, lbl) =>
     `<button class="covtag ${cls}${covActive(g, mde) ? " on" : ""}" onclick="pickCell('${g.own}','${mde}','','',false,false,'')">${lbl}</button>`;
+  // SaaS split for the merged Partner column: Microsoft 365 (saas yes) vs other partners (no).
+  const saasActive = (g, saas) => INVF.own === g.own && (INVF.saas || "") === saas && !THREATFILTER && !INVF.threat && !INVF.cve && !INVF.sw;
+  const saasSeg = (g, saas, cls, lbl) =>
+    `<button class="covtag ${cls}${saasActive(g, saas) ? " on" : ""}" onclick="pickCell('${g.own}','','','',false,false,'${saas}')">${lbl}</button>`;
   const head = m.groups.map(g => {
     if (g.split) {
       const cov = `<span class="cov">${covSeg(g, "covered", "ok", `\u2713 ${g.mdeCovered} in Defender`)}${covSeg(g, "uncovered", "no", `${g.mdeUncovered} not`)}</span>`;
       return `<th scope="col"${covActive(g, "") ? ' class="on"' : ""}><button onclick="pickCell('${g.own}','','','',false,false,'')">
         <span class="big">${g.total}</span><span class="lab">${g.label}</span></button>${cov}</th>`;
+    }
+    if (g.saasSplit) {
+      const tags = `<span class="cov">${saasSeg(g, "yes", "info", `${g.saasYes} Microsoft 365`)}${saasSeg(g, "no", "no", `${g.saasNo} other`)}</span>`;
+      return `<th scope="col"${saasActive(g, "") ? ' class="on"' : ""}><button onclick="pickCell('${g.own}','','','',false,false,'')">
+        <span class="big">${g.total}</span><span class="lab">${g.label}</span></button>${tags}</th>`;
     }
     return `<th scope="col"${on(g, "")}><button onclick="pickCell('${g.own}','${g.mde}','','',false,false,'${sv(g)}')">
     <span class="big">${g.total}</span><span class="lab">${g.label}</span><span class="sub">${g.sub}</span></button></th>`;
@@ -908,7 +918,7 @@ function renderThreatTiles(assets) {
   const toggle = failed ? "" : `<button aria-expanded="${open}" onclick="toggleSources()">${open ? "Hide" : "Show"} data sources (${RUN.sources.length})</button>`;
   el.innerHTML = `<div class="xt"><i class="hc tl"></i><i class="hc tr"></i><i class="hc bl"></i><i class="hc br"></i>
     <div class="xt-hud"><span class="xt-eyebrow"><i class="dot"></i>Exposure matrix · Live</span></div>
-    <table><colgroup><col class="lead"><col><col><col><col></colgroup>
+    <table><colgroup><col class="lead"><col><col><col></colgroup>
     <thead><tr><th scope="col"><button onclick="pickCell('','')"><span class="big">${assets.length}</span><span class="lab">Internet-facing assets</span>
       <span class="sub">${assets.filter(hasWebPort).length} with a web port seen</span></button></th>${head}</tr></thead>
     <tbody><tr><th scope="row"><span class="lab">Software identified</span><span class="sub">the rest are unknown, not safe</span></th>${seen}</tr>
@@ -1313,9 +1323,9 @@ function actionCsv5(items) {
 const MATRIX5 = [
   // One Internal column; the Defender-coverage split is a clickable tag in the header.
   { own: "ours", mde: "", split: true, label: "Internal", sub: "" },
-  { own: "third_party", saas: true, mde: "", label: "Microsoft 365", sub: "Microsoft-run SaaS" },
   { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
-  { own: "third_party", saas: false, mde: "", label: "Partner", sub: "ask the partner" },
+  // All third-party; Microsoft 365 (Microsoft-run SaaS) vs other partners is a clickable tag.
+  { own: "third_party", mde: "", saasSplit: true, label: "Partner", sub: "" },
 ];
 // A Microsoft 365 service endpoint (Exchange Online, …) — set by the classifier.
 function isM365(a) { return a.ips.some(r => r.saas_service); }
@@ -1342,7 +1352,9 @@ function topMatrix5(assets, profiles) {
       seen: list.filter(a => any(a, "software", "mde_software")).length,
       cves: list.filter(a => any(a, "vulns", "mde_vulns")).length,
       mdeCovered: c.split ? list.filter(a => mdeMatch5(a, "covered")).length : 0,
-      mdeUncovered: c.split ? list.filter(a => mdeMatch5(a, "uncovered")).length : 0 };
+      mdeUncovered: c.split ? list.filter(a => mdeMatch5(a, "uncovered")).length : 0,
+      saasYes: c.saasSplit ? list.filter(isM365).length : 0,
+      saasNo: c.saasSplit ? list.filter(a => !isM365(a)).length : 0 };
   });
   // "No inventory" is still about assets Defender IS watching but with no software/CVE
   // data loaded — a real gap. Count it over the covered internal assets only.
