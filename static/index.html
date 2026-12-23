@@ -593,25 +593,31 @@
                  spellcheck="false" autocomplete="off" />
         </label>
         <button id="live-signin" onclick="signIn()">Sign in and pull live</button>
-        <button class="ghost" id="live-azure" onclick="connectAzure()"
-                title="Azure Resource Manager is a separate token audience — consent to it once">Connect Azure (Reader)</button>
-        <button class="ghost" id="live-recheck" onclick="loadLiveSources()"
-                title="Pull the live sources once to show their status">Check sources</button>
+        <button class="ghost" id="live-more" onclick="toggleLiveDetails()"
+                title="Connect Azure, re-check sources and the app-registration setup">Setup &amp; Azure ▾</button>
       </div>
       <div class="state" id="live-auth" style="margin-top:12px">…</div>
-      <div class="sources" id="live-sources" style="margin-top:12px"></div>
-      <ul>
-        <li>Single-tenant app registration, delegated flow. Sign in as a user with <b>Global Reader</b>.
-          Register <code>http://127.0.0.1:5057/auth/callback</code> as a redirect URI.</li>
-        <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations, plus the
-          Defender internet-facing devices, software inventory and known CVEs, all pulled live via advanced hunting.
-          For the domain picker, add <code>Domain.Read.All</code> and <b>grant admin consent</b> on the app
-          registration (optional — import mode takes a pasted domain list instead).</li>
-        <li>Azure Service Management: <code>user_impersonation</code> — Resource Graph public IPs.</li>
-        <li><b>Azure is a separate consent:</b> after signing in, click <b>Connect Azure</b> once — ARM is a
-          different token audience from Graph. The signed-in user also needs Azure RBAC <b>Reader</b> on the
-          subscriptions, or the Azure source reports <i>not authorised</i>.</li>
-      </ul>
+      <div id="live-details" class="hidden">
+        <div class="live-fields" style="margin-top:10px">
+          <button class="ghost" id="live-azure" onclick="connectAzure()"
+                  title="Azure Resource Manager is a separate token audience — consent to it once">Connect Azure (Reader)</button>
+          <button class="ghost" id="live-recheck" onclick="loadLiveSources()"
+                  title="Pull the live sources once to show their status">Check sources</button>
+        </div>
+        <div class="sources" id="live-sources" style="margin-top:12px"></div>
+        <ul>
+          <li>Single-tenant app registration, delegated flow. Sign in as a user with <b>Global Reader</b>.
+            Register <code>http://127.0.0.1:5057/auth/callback</code> as a redirect URI.</li>
+          <li>Graph: <code>Policy.Read.All</code>, <code>ThreatHunting.Read.All</code> — named locations, plus the
+            Defender internet-facing devices, software inventory and known CVEs, all pulled live via advanced hunting.
+            For the domain picker, add <code>Domain.Read.All</code> and <b>grant admin consent</b> on the app
+            registration (optional — import mode takes a pasted domain list instead).</li>
+          <li>Azure Service Management: <code>user_impersonation</code> — Resource Graph public IPs.</li>
+          <li><b>Azure is a separate consent:</b> after signing in, click <b>Connect Azure</b> once — ARM is a
+            different token audience from Graph. The signed-in user also needs Azure RBAC <b>Reader</b> on the
+            subscriptions, or the Azure source reports <i>not authorised</i>.</li>
+        </ul>
+      </div>
     </div>
   </div>
 
@@ -833,6 +839,17 @@ function markState(stateId, text, label, srcName) {
   el.classList.toggle("ok", !!text.trim());
 }
 
+// Keep the app-registration help and the secondary buttons tucked away until
+// wanted — the landing stays Client ID / Tenant ID / Sign in. Auto-opens after
+// sign-in so Connect Azure is right there.
+function setLiveDetails(open) {
+  const d = document.getElementById("live-details");
+  const b = document.getElementById("live-more");
+  if (!d || !b) return;
+  d.classList.toggle("hidden", !open);
+  b.textContent = open ? "Setup & Azure ▴" : "Setup & Azure ▾";
+}
+function toggleLiveDetails() { setLiveDetails(document.getElementById("live-details").classList.contains("hidden")); }
 async function refreshAuth() {
   const me = await (await fetch("/api/me")).json();
   const top = document.getElementById("auth");
@@ -844,6 +861,7 @@ async function refreshAuth() {
     top.innerHTML = `Signed in: ${me.account} · <a href="/auth/logout">sign out</a>`;
     live.innerHTML = `✓ Signed in as <b>${me.account}</b> · <a href="/auth/logout">sign out</a>`;
     live.classList.add("ok");
+    setLiveDetails(true);  // reveal Connect Azure + sources once signed in
     await loadLiveDomains();
     loadLiveSources();
     if (localStorage.getItem("dx_signin_return")) {  // just came back from sign-in
