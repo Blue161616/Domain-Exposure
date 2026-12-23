@@ -1292,8 +1292,8 @@ function actionCsv5(items) {
 // Top-of-page matrix. "uncovered" is every MDE status except covered. An asset with
 // no software signal counts as unknown for a threat, never as not affected.
 const MATRIX5 = [
-  { own: "ours", mde: "covered", label: "Ours, in Defender", sub: "patch it ourselves" },
-  { own: "ours", mde: "uncovered", label: "Ours, not in Defender", sub: "identify, then onboard" },
+  { own: "ours", mde: "covered", label: "Internal, in Defender", sub: "patch it ourselves" },
+  { own: "ours", mde: "uncovered", label: "Internal, not in Defender", sub: "identify, then onboard" },
   { own: "third_party", saas: true, mde: "", label: "Microsoft 365", sub: "Microsoft-run SaaS" },
   { own: "unclear", mde: "", label: "Ownership unclear", sub: "find the owner" },
   { own: "third_party", saas: false, mde: "", label: "Partner", sub: "ask the partner" },
@@ -1620,7 +1620,7 @@ function renderTable() {
   });
   const body = rows.length ? rows.join("") : '<tr><td colspan="7" class="empty">No assets match.</td></tr>';
   document.getElementById("result").innerHTML = tabBar() + invFilterBar() + `<table><thead><tr>
-    <th>Asset</th><th>IP addresses</th><th title="Ours (in the imports), ownership unclear (cloud IP not imported) or a third party">Ownership</th>
+    <th>Asset</th><th>IP addresses</th><th title="Internal (in the imports), ownership unclear (cloud IP not imported) or a third party">Ownership</th>
     <th title="Windows/Linux host, WAF/load balancer, network device, PaaS or unknown — with the evidence and confidence">Type</th>
     <th title="DNS operator, from the authoritative nameservers">DNS</th>
     <th title="Covered / MDE missing / Not applicable / Identify first — Defender for Endpoint only runs on Windows/Linux hosts">MDE status</th>
@@ -1690,7 +1690,7 @@ function setInvFilter(kind, value) {
 function invFilterBar() {
   const opt = (v, cur, label) => `<option value="${v}"${v === cur ? " selected" : ""}>${label}</option>`;
   const ownCur = INVF.saas === "yes" ? "m365" : INVF.own;
-  const ownSel = `<select onchange="setInvFilter('own',this.value)">${opt("", ownCur, "Ownership: all")}${opt("ours", ownCur, "Ours")}${opt("m365", ownCur, "Microsoft 365")}${opt("unclear", ownCur, "Unclear")}${opt("third_party", ownCur, "Third party")}</select>`;
+  const ownSel = `<select onchange="setInvFilter('own',this.value)">${opt("", ownCur, "Ownership: all")}${opt("ours", ownCur, "Internal")}${opt("m365", ownCur, "Microsoft 365")}${opt("unclear", ownCur, "Unclear")}${opt("third_party", ownCur, "Third party")}</select>`;
   const typeSel = `<select onchange="setInvFilter('type',this.value)">${opt("", INVF.type, "Type: all")}${opt("windows_host", INVF.type, "Windows host")}${opt("linux_host", INVF.type, "Linux host")}${opt("waf_lb", INVF.type, "WAF / LB")}${opt("network_device", INVF.type, "Network device")}${opt("paas", INVF.type, "PaaS")}${opt("unknown", INVF.type, "Unknown")}</select>`;
   const mdeSel = `<select onchange="setInvFilter('mde',this.value)">${opt("", INVF.mde, "MDE: all")}${opt("covered", INVF.mde, "Covered")}${opt("uncovered", INVF.mde, "Not covered")}${opt("mde_missing", INVF.mde, "MDE missing")}${opt("identify_first", INVF.mde, "Identify first")}${opt("not_applicable", INVF.mde, "Not applicable")}${opt("third_party", INVF.mde, "Third party")}</select>`;
   const thrOpts = THREATS.map(p => opt(p.id, INVF.threat, `Affected: ${p.name}`)).join("");
