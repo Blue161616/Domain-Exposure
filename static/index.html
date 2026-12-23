@@ -401,6 +401,7 @@
     font-weight: 600; font-family: var(--mono); white-space: nowrap; }
   .xb-conf { background: rgba(248,81,73,.16); color: #f85149; border: 1px solid rgba(248,81,73,.45); }
   .xb-need { background: rgba(210,153,34,.14); color: #d29922; border: 1px solid rgba(210,153,34,.4); }
+  .xb-unknown { background: rgba(210,153,34,.10); color: #e3b341; border: 1px dashed rgba(210,153,34,.45); font-family: inherit; }
   .hnext { margin: 2px 0 10px; font-size: 13px; color: var(--text); }
   .mergefoot { color: var(--muted); font-size: 12px; margin: 10px 2px; font-style: italic; }
 </style>
@@ -901,13 +902,14 @@ function renderOverview(assets) {
   const dangling = (RUN.hosts || []).filter(h => h.dangling);
   const actions = buildActionList5(assets, THREATS, dangling);
   const s = overviewStats(assets, actions, THREATS);
-  const headline = `${s.hosts} internet-facing host${s.hosts === 1 ? "" : "s"}, `
-    + (s.needAction ? `${s.needAction} need${s.needAction === 1 ? "s" : ""} action now` : "none need action now");
-  const affLine = s.affected
-    ? `${s.affected} host${s.affected === 1 ? " is" : "s are"} running a version affected by a tracked web exploit.`
-    : `Nothing is running a version affected by the tracked web exploits.`;
-  const chkLine = s.notChecked
-    ? ` ${s.notChecked} host${s.notChecked === 1 ? "" : "s"} could not be checked (version unknown).` : "";
+  const headline = `${s.hosts} internet-facing host${s.hosts === 1 ? "" : "s"}: `
+    + `${s.confirmedAffected} confirmed affected, ${s.toVerify} to verify, `
+    + `${s.noConfirmedCoverage} without confirmed Defender coverage`;
+  const affLine = s.confirmedAffected
+    ? `${s.confirmedAffected} host${s.confirmedAffected === 1 ? " is" : "s are"} running a version affected by a tracked web exploit.`
+    : `Nothing is confirmed running a version affected by the tracked web exploits.`;
+  const chkLine = s.notAssessed
+    ? ` ${s.notAssessed} host${s.notAssessed === 1 ? "" : "s"} could not be assessed (software or version unknown).` : "";
   const counts = threatCounts5(assets, THREATS);
   const cards = THREATS.length ? THREATS.map(p => {
     const c = counts[p.id];
@@ -1215,6 +1217,29 @@ function checkAssetProfile(a, id) {
   }
   return { state: results[0].verdict, detail: results[0].evidence || "" };
 }
+// Whether an asset carries enough signal to be assessed against tracked exploits.
+// hasSoftware: any product label seen. assessed: at least one label carries a
+// version — without a version we cannot judge a version-branch exploit, so the
+// asset is "not assessed" (never silently "safe"). Regex inlined so this stays
+// inside the unit-tested block (labelVersion lives above it).
+const _VER_RE = /(\d+(?:[._]\d+)+|\d+)\s*$/;
+function assetSignal(a) {
+  const sw = [...new Set(a.ips.flatMap(r => [...(r.mde_software || []), ...(r.software || [])]))];
+  return { hasSoftware: sw.length > 0, assessed: sw.some(s => _VER_RE.test(String(s))) };
+}
+// One exploit verdict per asset: confirmed | needs_checking | not_assessed | clear.
+// "clear" means assessed (software + version) with no tracked exploit applying —
+// the only state that may read "—". No signal / no version → not_assessed.
+function assetExploitState(a, profiles) {
+  let worst = "clear";
+  for (const p of profiles) {
+    const st = checkAssetProfile(a, p.id).state;
+    if (st === "confirmed") return "confirmed";
+    if (st === "needs_checking") worst = "needs_checking";
+  }
+  if (worst === "needs_checking") return "needs_checking";
+  return assetSignal(a).assessed ? "clear" : "not_assessed";
+}
 // ==== Phase 5: Act-now action list (pure logic, unit-tested) ====
 // Aggregation priorities — most-actionable first, so one value per asset.
 const OWN5 = ["ours", "unclear", "third_party"];
@@ -1379,13 +1404,26 @@ function riskLevel(it, a) {
   }
   return "ok";
 }
-// The conclusion numbers, all derived (never hard-coded): hosts, how many need
-// action, how many run an affected version, and how many could not be checked.
+// The conclusion numbers, all derived (never hard-coded). Each asset falls into
+// exactly one exploit bucket (confirmed / to-verify / not-assessed / clear), so
+// the counts never double-count. noConfirmedCoverage: owned assets we cannot
+// confirm are in Defender. needAction: distinct assets on the action list.
 function overviewStats(assets, actions, profiles) {
-  const affected = assets.filter(a => profiles.some(p => checkAssetProfile(a, p.id).state === "confirmed")).length;
-  const notChecked = assets.filter(a => profiles.some(p => checkAssetProfile(a, p.id).state === "needs_checking")).length;
+  let confirmedAffected = 0, toVerify = 0, notAssessed = 0;
+  for (const a of assets) {
+    const st = assetExploitState(a, profiles);
+    if (st === "confirmed") confirmedAffected++;
+    else if (st === "needs_checking") toVerify++;
+    else if (st === "not_assessed") notAssessed++;
+  }
+  const noConfirmedCoverage = assets.filter(a => {
+    const own = pick5(a.ips.map(r => r.ownership || ""), OWN5);
+    if (own !== "ours") return false;
+    const mde = pick5(a.ips.map(r => r.mde_status || ""), MDE5);
+    return mde === "mde_missing" || mde === "identify_first" || mde === "unknown";
+  }).length;
   const needAction = new Set(actions.map(it => it.asset)).size;
-  return { hosts: assets.length, needAction, affected, notChecked };
+  return { hosts: assets.length, needAction, confirmedAffected, toVerify, notAssessed, noConfirmedCoverage };
 }
 // ==== end Phase 5 pure ====
 function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
@@ -1496,6 +1534,9 @@ function tabBar() {
   const dangling = (RUN.hosts || []).filter(h => h.dangling);
   const actions = buildActionList5(assets, THREATS, dangling);
   const acts = new Set(actions.map(it => it.asset)).size;
+  // "Act now" only when every item is a confirmed-affected host; otherwise the
+  // tab mixes in to-verify and coverage items, so it is "Needs review".
+  const actLabel = (acts > 0 && actions.every(it => it.state === "confirmed")) ? "Act now" : "Needs review";
   const g = { internal: 0, partner: 0, unknown: 0 };
   assets.forEach(a => g[hostOwnerGroup(a)]++);
   const un = RUN.hosts.filter(h => !(h.ips || []).length).length;
@@ -1503,7 +1544,7 @@ function tabBar() {
   const tb = (id, label, n) => `<div class="tb ${TAB === id ? 'on' : ''}" onclick="setTab('${id}')">${label}${n != null ? `<span class="c">${n}</span>` : ""}</div>`;
   return `<div class="tabbar">
     ${tb("all", "All hosts", assets.length)}
-    ${tb("actnow", "Act now", acts)}
+    ${tb("actnow", actLabel, acts)}
     ${tb("internal", "Internal", g.internal)}
     ${tb("partner", "Partner", g.partner)}
     ${tb("unknown", "Unknown", g.unknown)}
@@ -1717,12 +1758,17 @@ function hostRow(a, it) {
     defender = software = exploits = '<span class="muted">—</span>';
   } else {
     runsOn = serverHostCell(a); defender = mdeCell(a); software = assetSoftwareCell(a);
-    exploits = THREATS.map(p => {
+    const xchips = THREATS.map(p => {
       const v = checkAssetProfile(a, p.id);
       if (v.state === "confirmed") return `<span class="xb xb-conf" title="${esc(p.name)}: ${esc(v.detail)}">${esc(threatShort(p))}${p.exploited ? " ⚡" : ""}</span>`;
       if (v.state === "needs_checking") return `<span class="xb xb-need" title="${esc(p.name)}: ${esc(v.detail)}">${esc(threatShort(p))}?</span>`;
       return "";
-    }).filter(Boolean).join("") || '<span class="muted">—</span>';
+    }).filter(Boolean).join("");
+    // "—" only when the asset is assessed (software + version) and no tracked
+    // exploit applies. No version signal → "Not assessed", never a blank dash.
+    exploits = xchips || (assetSignal(a).assessed
+      ? '<span class="muted">—</span>'
+      : '<span class="xb xb-unknown" title="software or version unknown — not assessed against tracked exploits">Not assessed</span>');
   }
   const next = it ? `<div class="hnext"><span class="muted">Next step:</span> <b>${esc(it.nextAction)}</b></div>` : "";
   const detail = a.dangling
