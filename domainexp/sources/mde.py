@@ -167,6 +167,11 @@ def fetch_mde_internet_facing(token, timeout=90):
                     "onboarding": row.get("OnboardingStatus", ""),
                     "health": row.get("SensorHealthState", ""),
                     "os": row.get("OSPlatform", ""),
+                    # The KQL filters IsInternetFacing == true, so every row here is
+                    # internet-facing. Set the flag the CSV-import path also sets:
+                    # classify.py and _surface_owned both key off it, so without it a
+                    # live-pulled device is never marked facing and never gets a row.
+                    "internet_facing": True,
                 }
         return out, SourceResult(_NAME, SourceStatus.OK, count=len(out))
     except requests.RequestException as exc:
