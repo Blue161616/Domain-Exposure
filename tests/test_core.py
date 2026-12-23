@@ -171,6 +171,30 @@ def test_fetch_mde_vulns_matches_import_shape(monkeypatch):
     assert live["edge01"][0]["cve"] == "CVE-2026-105519"
 
 
+def test_fetch_mde_internet_facing_sets_facing_flag(monkeypatch):
+    """The live internet-facing pull must mark each device internet_facing, the
+    same key the CSV import sets (parse_defender). classify.py and _surface_owned
+    both read it, so a device without it is never surfaced or classified as
+    facing — the symptom of 'Defender devices found but matched to no host'."""
+    import domainexp.sources.mde as mde_mod
+
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {"results": [
+                {"DeviceName": "WWW01", "PublicIP": "20.50.1.10",
+                 "OnboardingStatus": "Onboarded", "OSPlatform": "WindowsServer2019"},
+            ]}
+
+    monkeypatch.setattr(mde_mod.requests, "post", lambda *a, **k: _Resp())
+    data, res = mde_mod.fetch_mde_internet_facing("token")
+    assert res.status == SourceStatus.OK
+    assert data["20.50.1.10"]["device"] == "WWW01"
+    # Same shape/flag the import path produces (test_parse_defender asserts this).
+    assert data["20.50.1.10"]["internet_facing"] is True
+
+
 # ── demo run ─────────────────────────────────────────────────────────────────
 
 def test_demo_run_buckets():
