@@ -25,7 +25,7 @@ const api = new Function(
    return { isM365, checkAssetProfile, threatCounts5, buildActionList5, nextAction5,
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
-            assetSignal, assetExploitState, riskyPorts };`
+            assetSignal, assetExploitState, riskyPorts, dedupSoftware };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -41,9 +41,15 @@ const ownApi = new Function(
 // assetDetail + sevClass — the click-to-expand detail panel. Extract from
 // sevClass (skips toggleAsset, which touches the DOM) to renderTable.
 const detSrc = html.slice(html.indexOf("function sevClass"), html.indexOf("function renderTable"));
+// assetDetail calls dedupSoftware (defined in the Phase-5 pure block, above this
+// slice) — inject it and its version regexes so the extract resolves.
+const vreSrc = html.slice(html.indexOf("const _VER_RE"), html.indexOf("function assetSignal"));
+const dedupSrc = html.slice(html.indexOf("function dedupSoftware"), html.indexOf("// One exploit verdict per asset"));
 const detApi = new Function(
   `function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");}
    function hostedAt(r){ if(r&&r.saas_service) return r.saas_service; if(r&&r.asn_provider) return r.asn_provider; return "unknown"; }
+   ${vreSrc}
+   ${dedupSrc}
    ${detSrc}
    return { assetDetail, sevClass };`
 )();
@@ -164,6 +170,16 @@ test("assetSignal: software + version means assessable, else not", () => {
   assert.equal(api.assetSignal(asset([ip({ software: ["IIS"] })])).assessed, false);   // no version
   assert.equal(api.assetSignal(asset([ip({ software: ["IIS 10.0"] })])).assessed, true);
   assert.equal(api.assetSignal(asset([ip({ mde_software: ["nginx 1.22.1"] })])).assessed, true);
+});
+
+test("dedupSoftware: collapses a product to its most specific label", () => {
+  assert.deepEqual(api.dedupSoftware(["IIS", "IIS 10.0"]), ["IIS 10.0"]);
+  assert.deepEqual(api.dedupSoftware(["Microsoft IIS 10.0", "Microsoft IIS 10.0.19041"]),
+    ["Microsoft IIS 10.0.19041"]);
+  assert.deepEqual(api.dedupSoftware(["nginx", "Apache HTTP Server 2.4.67", "nginx 1.24.0"]),
+    ["nginx 1.24.0", "Apache HTTP Server 2.4.67"]);
+  assert.deepEqual(api.dedupSoftware([]), []);
+  assert.deepEqual(api.dedupSoftware(["", "  ", "IIS 10.0"]), ["IIS 10.0"]);  // skips blanks
 });
 
 test("assetExploitState: one bucket per asset, unknown version is not clear", () => {
