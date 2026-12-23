@@ -1,3 +1,0 @@
-# Vendored third-party files are kept byte-exact (no EOL conversion), so they
-# match the provenance/integrity recorded in js/vendor/README.md.
-spa/js/vendor/** -text
