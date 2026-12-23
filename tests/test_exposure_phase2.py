@@ -84,7 +84,27 @@ def test_t6_azure_ip_not_imported_is_unclear():
     rec = _rec(asn_provider="Microsoft Azure", is_cdn=False)  # not in azure_public_ips
     assert classify_ownership(rec) is Ownership.UNCLEAR
     apply_exposure(rec)
-    assert rec.mde_status == MdeStatus.THIRD_PARTY.value  # not ours to monitor
+    # Unclear ownership must NOT read as "Third party" (that contradicts the
+    # ownership column); protection is Unknown until the owner is confirmed.
+    assert rec.mde_status == MdeStatus.UNKNOWN.value
+    assert rec.mde_status_label == "Unknown"
+    assert "confirm the owner" in rec.mde_reason
+
+
+def test_cname_into_azure_resource_domain_is_ours():
+    # blue16.nl → an App Service: a CNAME into an Azure resource domain proves it
+    # is the tenant's own, even with no Azure Resource Graph hit.
+    rec = _rec(asn_provider="Microsoft Azure", cname="blue16-app.azurewebsites.net")
+    assert classify_ownership(rec, "", ["blue16.nl"]) is Ownership.OURS
+    apply_exposure(rec, hostnames=["blue16.nl"])
+    assert rec.ownership == Ownership.OURS.value
+    assert rec.ownership != Ownership.UNCLEAR.value           # the point of the fix
+
+
+def test_hostname_on_trafficmanager_is_ours():
+    # The owned signal can also come from one of the asset's hostnames.
+    rec = _rec(asn_provider="Microsoft Azure")
+    assert classify_ownership(rec, "", ["app.trafficmanager.net"]) is Ownership.OURS
 
 
 def test_cdn_and_unknown_are_third_party():

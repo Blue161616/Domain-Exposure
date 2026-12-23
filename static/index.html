@@ -210,6 +210,7 @@
   .mde-mde_missing { background: rgba(248,81,73,.15); color: #f85149; border-color: rgba(248,81,73,.45); }
   .mde-identify_first { background: rgba(210,153,34,.15); color: #d29922; border-color: rgba(210,153,34,.4); }
   .mde-not_applicable { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
+  .mde-unknown { background: rgba(210,153,34,.13); color: #d29922; border-color: rgba(210,153,34,.35); }
   .mde-third_party { background: rgba(110,118,129,.12); color: #8b949e; border-color: rgba(110,118,129,.35); }
   .typ { font-size: 12px; } .typ .conf { color: #6e7681; font-size: 10px; margin-left: 4px; }
   .typ .lowconf { color: #d29922; }
@@ -1089,7 +1090,7 @@ function monitoredCell(a) {
 }
 // ── Phase 2 cells: one aggregated status per asset, most-actionable first ─────
 const OWN_PRIORITY = ["ours", "unclear", "third_party"];
-const MDE_PRIORITY = ["mde_missing", "identify_first", "covered", "not_applicable", "third_party"];
+const MDE_PRIORITY = ["mde_missing", "identify_first", "unknown", "covered", "not_applicable", "third_party"];
 function _pick(values, order) {
   for (const k of order) if (values.includes(k)) return k;
   return values[0] || "";

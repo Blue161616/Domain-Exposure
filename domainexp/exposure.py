@@ -55,6 +55,7 @@ class MdeStatus(str, Enum):
     MDE_MISSING = "mde_missing"
     NOT_APPLICABLE = "not_applicable"
     IDENTIFY_FIRST = "identify_first"
+    UNKNOWN = "unknown"
     THIRD_PARTY = "third_party"
 
     @property
@@ -64,6 +65,7 @@ class MdeStatus(str, Enum):
             MdeStatus.MDE_MISSING: "MDE missing",
             MdeStatus.NOT_APPLICABLE: "Not applicable",
             MdeStatus.IDENTIFY_FIRST: "Identify first",
+            MdeStatus.UNKNOWN: "Unknown",
             MdeStatus.THIRD_PARTY: "Third party",
         }[self]
 
@@ -155,11 +157,35 @@ def microsoft365_service(rec, hostnames=None) -> str:
     return ""
 
 
-def classify_ownership(rec, m365: str = "") -> Ownership:
-    """Ours (in azure_public_ips or a trusted named location), ownership-unclear
-    (a cloud-provider IP not in the imports), or third party (anything else)."""
+# Azure resource domains a custom hostname can only be CNAME'd into by the tenant
+# that owns the resource — a name landing here is proof the asset is the
+# customer's own (e.g. an App Service), even without an Azure Resource Graph hit.
+_AZURE_OWNED_DOMAINS = (
+    "azurewebsites.net",      # App Service
+    "trafficmanager.net",     # Traffic Manager
+    "cloudapp.azure.com",     # VM / public-IP DNS
+    "cloudapp.net",           # classic cloud service
+    "azurefd.net",            # Front Door
+    "azure-api.net",          # API Management
+    "azurecontainerapps.io",  # Container Apps
+)
+
+
+def _on_azure_owned_domain(name: str) -> bool:
+    n = (name or "").lower().rstrip(".")
+    return any(n == d or n.endswith("." + d) for d in _AZURE_OWNED_DOMAINS)
+
+
+def classify_ownership(rec, m365: str = "", hostnames=None) -> Ownership:
+    """Ours (in azure_public_ips, a trusted named location, or CNAME'd into an
+    Azure resource domain), ownership-unclear (a cloud-provider IP not in the
+    imports), or third party (anything else)."""
     if rec.azure_resource_id or rec.named_location:
         return Ownership.OURS
+    # A custom hostname pointing into an Azure resource domain is the tenant's own.
+    for target in [getattr(rec, "cname", "")] + [h for h in (hostnames or []) if h]:
+        if _on_azure_owned_domain(target):
+            return Ownership.OURS
     if m365:
         return Ownership.THIRD_PARTY  # Microsoft-managed SaaS — Microsoft runs it
     provider = rec.asn_provider or ""
@@ -241,7 +267,7 @@ def classify_mde(rec, ownership: Ownership, asset_type: AssetType, confidence: s
     if ownership is Ownership.THIRD_PARTY:
         return MdeStatus.THIRD_PARTY, "third-party address — the hoster is responsible"
     if ownership is Ownership.UNCLEAR:
-        return MdeStatus.THIRD_PARTY, "ownership unclear — confirm whether this is yours before judging coverage"
+        return MdeStatus.UNKNOWN, "ownership unclear — confirm the owner before judging coverage"
 
     firm = confidence in ("high", "medium")
     # Types MDE cannot run on.
@@ -282,7 +308,7 @@ def evaluate_backends(rec, monitored_devices) -> list[dict]:
 def apply_exposure(rec, hostnames=None, monitored_devices=None) -> None:
     """Set the three Phase 2 fields (and backend evaluations) on an IpRecord."""
     m365 = microsoft365_service(rec, hostnames)
-    ownership = classify_ownership(rec, m365)
+    ownership = classify_ownership(rec, m365, hostnames)
     asset_type, confidence, evidence = classify_asset_type(rec, hostnames, m365)
     mde_status, mde_reason = classify_mde(rec, ownership, asset_type, confidence, m365)
 
