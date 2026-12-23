@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from .asn import provider_from_owner
 from .software_filter import web_software_only
-from .classify import attribute_ip, build_trusted_networks
+from .classify import attribute_ip, build_trusted_networks, index_mde_by_name, short_name
 from .exposure import apply_exposure
 from .threats import evaluate_all, load_profiles
 from .discovery.apex import (
@@ -288,8 +288,11 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
             vuln_present = vuln_res is not None and vuln_res.status == SourceStatus.OK
         run.sources = results
         trusted_nets = build_trusted_networks(nl_ranges)
+        mde_by_name = index_mde_by_name(mde_map)
+        azure_vm_shorts = {short_name(v.get("vm_name", "")) for v in azure_map.values()}
+        azure_vm_shorts.discard("")
         for ip in sorted(all_ips):
-            run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map)
+            run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map, mde_by_name)
         # Owned IPs (Azure public IPs, Defender devices) that no discovered
         # hostname resolves to still belong in the picture — show them too.
         # Azure public IPs are allocated resources, so surface them all. For
@@ -303,7 +306,11 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
                 continue
             if not _surface_owned(ip, azure_map, mde_map):
                 continue
-            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map)
+            # A Defender device whose name matches an Azure VM is joined onto that
+            # VM's inbound row above — don't also surface its (egress) public IP.
+            if ip not in azure_map and short_name(mde_map.get(ip, {}).get("device", "")) in azure_vm_shorts:
+                continue
+            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, software_map, vuln_map, mde_by_name)
             rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
             run.ip_records[ip] = rec
         _attach_geo(run.ip_records)
@@ -355,9 +362,13 @@ def demo_run() -> Run:
                            "os_type": "Windows", "image_publisher": "MicrosoftWindowsServer"},
     }
     mde_map = {
-        "20.50.1.10": {"device": "WWW-EDGE01", "device_id": "d0000000edge01", "device_type": "Server",
-                       "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022",
-                       "internet_facing": True},
+        # WWW-EDGE01 sits behind a load balancer: Defender reports its egress
+        # public IP (198.51.100.60), which is NOT the inbound Azure public IP
+        # (20.50.1.10). The device-name ↔ VM-name join matches it to the VM, so
+        # the www row still reads Covered and this egress IP is not shown twice.
+        "198.51.100.60": {"device": "WWW-EDGE01", "device_id": "d0000000edge01", "device_type": "Server",
+                          "onboarding": "Onboarded", "health": "Active", "os": "WindowsServer2022",
+                          "internet_facing": True},
         # A laptop behind the same NAT egress IP as the VPN gateway. Its presence
         # must NOT mark the gateway "Covered" — host evidence is required.
         "198.51.100.10": {"device": "LAPTOP-7", "device_id": "d0000000lap07", "device_type": "Workstation",
@@ -399,14 +410,21 @@ def demo_run() -> Run:
         run.hosts.append(HostRecord(hostname=host, discovered_via=via, ips=ips,
                                     dns_provider=demo_dns.get(registrable_domain(host), "")))
         all_ips.update(ips)
+    mde_by_name = index_mde_by_name(mde_map)
+    azure_vm_shorts = {short_name(v.get("vm_name", "")) for v in azure_map.values()}
+    azure_vm_shorts.discard("")
     for ip in sorted(all_ips):
-        run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map)
+        run.ip_records[ip] = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map, mde_by_name)
     # Owned IPs with no discovered hostname still appear, as their own asset.
     for ip in sorted(set(azure_map) | set(mde_map)):
-        if ip not in run.ip_records:
-            rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map)
-            rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
-            run.ip_records[ip] = rec
+        if ip in run.ip_records:
+            continue
+        # A Defender device joined onto an Azure VM by name isn't shown again here.
+        if ip not in azure_map and short_name(mde_map.get(ip, {}).get("device", "")) in azure_vm_shorts:
+            continue
+        rec = attribute_ip(ip, azure_map, mde_map, trusted_nets, None, vuln_map, mde_by_name)
+        rec.notes.append("Listed by Azure/Defender — no discovered hostname resolves here")
+        run.ip_records[ip] = rec
 
     demo_geo = {
         "20.50.1.10": (52.37, 4.90, "Netherlands", "Amsterdam"),

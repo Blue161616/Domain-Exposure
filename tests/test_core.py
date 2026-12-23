@@ -3,7 +3,7 @@ parsing, import parsers, and the demo run. No network is touched."""
 from __future__ import annotations
 
 from domainexp.asn import classify_ip, provider_from_owner
-from domainexp.classify import attribute_ip, build_trusted_networks
+from domainexp.classify import attribute_ip, build_trusted_networks, index_mde_by_name
 from domainexp.discovery.apex import registrable_domain
 from domainexp.discovery.subfinder import parse_output
 from domainexp.imports import parse_azure, parse_defender, parse_defender_software, parse_entra
@@ -169,6 +169,33 @@ def test_fetch_mde_vulns_matches_import_shape(monkeypatch):
     )
     assert live == imported
     assert live["edge01"][0]["cve"] == "CVE-2026-105519"
+
+
+def test_mde_joins_to_azure_vm_by_name_when_ip_differs():
+    """A VM behind a load balancer: Defender reports the device at its egress IP,
+    not the inbound Azure public IP. The device-name ↔ VM-name join must still
+    attach the device (and its software/CVEs) to the VM's inbound record, so the
+    VM reads Covered instead of 'MDE missing'."""
+    azure_map = {"20.50.1.10": {"name": "www-pip", "vm_name": "WWW-EDGE01", "os_type": "Windows"}}
+    mde_map = {  # device lives at a different (egress) IP
+        "198.51.100.60": {"device": "WWW-EDGE01", "os": "WindowsServer2022", "internet_facing": True},
+    }
+    software_map = {"www-edge01": ["Internet Information Services 10.0.19041"]}
+    vuln_map = {"www-edge01": [{"cve": "CVE-2026-105519", "software": "IIS",
+                                "version": "10.0.19041", "severity": "Critical"}]}
+    mde_by_name = index_mde_by_name(mde_map)
+
+    rec = attribute_ip("20.50.1.10", azure_map, mde_map, [], software_map, vuln_map, mde_by_name)
+    assert rec.mde_device == "WWW-EDGE01"
+    assert rec.mde_internet_facing is True
+    assert rec.mde_software == ["Internet Information Services 10.0.19041"]
+    assert rec.mde_vulns[0]["cve"] == "CVE-2026-105519"
+    assert any("matched by VM name" in n for n in rec.notes)
+
+    # No VM name to match → no false join (the egress IP alone must not attach).
+    bare = {"20.50.1.10": {"name": "www-pip"}}
+    rec2 = attribute_ip("20.50.1.10", bare, mde_map, [], software_map, vuln_map, mde_by_name)
+    assert rec2.mde_device == ""
 
 
 def test_fetch_mde_internet_facing_sets_facing_flag(monkeypatch):
