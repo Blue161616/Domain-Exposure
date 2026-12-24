@@ -548,7 +548,8 @@
     <div class="panels">
       <div class="panel fill">
         <h3>Your public domains</h3>
-        <p>Your verified domains become the scan picker; <code>*.onmicrosoft.com</code> and
+        <p>Your verified domains become the scan picker; domains found in your Defender
+          device names are suggested too. <code>*.onmicrosoft.com</code> and
           Microsoft-owned domains are left out.</p>
         <div class="row">
           <input type="file" accept=".txt,.csv,text/plain,text/csv" id="domains-file" />
@@ -558,6 +559,9 @@
         <pre class="snip hidden" id="snip-domains_ps"></pre>
         <textarea id="domains-txt" placeholder="…or paste your domains — one per line (or the Id column from Get-MgDomain)" style="flex:0 0 auto;min-height:120px"></textarea>
         <div class="state" id="state-domains"></div>
+        <p class="note hidden" id="domains-derived-hint">Some of these were read from your
+          Defender <b>device names</b> — confirm they're yours. A web-only domain with no
+          devices (e.g. a marketing <code>.nl</code>) won't appear here; add it above.</p>
         <div class="dmini" id="domains-illus" aria-hidden="true"></div>
       </div>
       <div class="panel">
@@ -746,6 +750,7 @@ function providerIcon(name) {
   return cloudGlyph("#8b95a5");
 }
 let RUN = null, FILTER = null, SEARCH = "", CHECK = null, MODE = "live", SNIPS = {}, DOMAINS = [], TAB = "all", THREATS = [];
+let PICKED_DOMAINS = [], DERIVED_DOMAINS = [];  // entered/verified (paste, file, Graph) vs read from device names
 // Phase 5 inventory filters + threat drill-down (set by clicking a tile segment).
 let INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" }, THREATFILTER = null;
 let ACTION_FILTER = null, LAST_SUMMARY = [];  // CISO summary: filter the rows to one action's hosts
@@ -760,16 +765,93 @@ function normDomain(s) {
 }
 function parseDomainsText(t) { return (t || "").split(/[\r\n,;\s]+/).map(normDomain).filter(Boolean); }
 
+// Internal/reserved TLDs: a device suffix ending here is not a public domain.
+const _PRIVATE_TLD = new Set(["local", "localdomain", "loc", "lokal", "lan", "intranet",
+  "internal", "corp", "home", "domain", "test", "example", "invalid", "localhost", "workgroup"]);
+// Two-letter ccTLD second levels where the registrable name keeps three labels
+// (e.g. acme.co.in, acme.com.tr) rather than two.
+const _CCTLD_SLD = new Set(["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne",
+  "gob", "mil", "gen", "ltd", "plc", "sch", "nom", "nic"]);
+// Registrable (eTLD+1) domain from a hostname/FQDN, with light public-suffix
+// handling — enough for a global device estate. Returns "" for an internal suffix
+// (.local …), a single label, an IP, or anything not hostname-shaped.
+function registrableDomain(host) {
+  const s = String(host || "").trim().toLowerCase().replace(/\.+$/, "");
+  if (!s || s.indexOf(".") < 0) return "";
+  const labels = s.split(".");
+  if (labels.some(l => l === "")) return "";
+  const tld = labels[labels.length - 1];
+  if (!/^[a-z]{2,}$/.test(tld) || _PRIVATE_TLD.has(tld)) return "";
+  let take = 2;
+  if (tld.length === 2 && labels.length >= 3 && _CCTLD_SLD.has(labels[labels.length - 2])) take = 3;
+  if (labels.length < take) return "";
+  const reg = labels.slice(-take);
+  if (!reg.every(l => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(l))) return "";
+  return reg.join(".");
+}
+// Public registrable domains hiding in a Defender export's DeviceName column (the
+// first field of each row). Vendor domains live in the software/CVE *name* columns,
+// never column 1, so reading field 1 alone keeps vendor noise out; internal suffixes
+// and single-label names fall away via registrableDomain.
+function domainsFromDeviceCsv(text) {
+  const out = new Set();
+  const lines = String(text || "").split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    let first = lines[i].split(",")[0];
+    if (!first) continue;
+    first = first.replace(/^\uFEFF/, "").replace(/^"+|"+$/g, "").trim();
+    if (!first || /^devicename$/i.test(first)) continue;  // blank line or the header cell
+    const reg = registrableDomain(first);
+    if (reg) out.add(reg);
+  }
+  return [...out];
+}
+
 function setDomains(list) {
-  DOMAINS = [...new Set(list.map(normDomain).filter(Boolean))].filter(d => !MS_RE.test(d)).sort();
+  PICKED_DOMAINS = [...new Set(list.map(normDomain).filter(Boolean))].filter(d => !MS_RE.test(d));
+  rebuildDomainPicker();
+}
+// Re-read the three Defender textareas and refresh the device-derived suggestions.
+function refreshDerivedDomains() {
+  const txt = ["defender-csv", "defender-sw-csv", "defender-vuln-csv"]
+    .map(id => { const el = document.getElementById(id); return el ? el.value : ""; }).join("\n");
+  DERIVED_DOMAINS = [...new Set(domainsFromDeviceCsv(txt).map(normDomain).filter(Boolean))]
+    .filter(d => !MS_RE.test(d));
+  rebuildDomainPicker();
+}
+// Build the picker from both sources: domains entered/verified (paste, file, Graph)
+// first, then domains found only in device names, grouped and labelled so the
+// operator knows which is which. A web-only domain with no devices never appears
+// here — it has to be added by hand.
+function rebuildDomainPicker() {
+  const picked = [...PICKED_DOMAINS].sort();
+  const derivedOnly = DERIVED_DOMAINS.filter(d => !picked.includes(d)).sort();
+  DOMAINS = [...picked, ...derivedOnly];
   const sel = document.getElementById("url");
   const cur = sel.value;
-  sel.innerHTML = DOMAINS.length
-    ? `<option value="" disabled ${cur ? "" : "selected"}>Select a domain…</option>` +
-      DOMAINS.map(d => `<option ${d === cur ? "selected" : ""}>${d}</option>`).join("")
-    : '<option value="" disabled selected>Load exports or sign in to pick a domain…</option>';
+  const opt = d => `<option ${d === cur ? "selected" : ""}>${d}</option>`;
+  if (!DOMAINS.length) {
+    sel.innerHTML = '<option value="" disabled selected>Load exports or sign in to pick a domain…</option>';
+  } else {
+    let body = `<option value="" disabled ${cur ? "" : "selected"}>Select a domain…</option>`;
+    if (picked.length && derivedOnly.length) {
+      body += `<optgroup label="Entered / verified">${picked.map(opt).join("")}</optgroup>`
+            + `<optgroup label="Found in device names — confirm">${derivedOnly.map(opt).join("")}</optgroup>`;
+    } else {
+      body += DOMAINS.map(opt).join("");
+    }
+    sel.innerHTML = body;
+  }
   const st = document.getElementById("state-domains");
-  if (st) { st.textContent = DOMAINS.length ? `${DOMAINS.length} domain${DOMAINS.length > 1 ? "s" : ""} ready to pick` : ""; st.classList.toggle("ok", !!DOMAINS.length); }
+  if (st) {
+    if (DOMAINS.length) {
+      const base = `${DOMAINS.length} domain${DOMAINS.length > 1 ? "s" : ""} ready to pick`;
+      st.textContent = derivedOnly.length ? `${base} · ${derivedOnly.length} found in device names` : base;
+      st.classList.add("ok");
+    } else { st.textContent = ""; st.classList.remove("ok"); }
+  }
+  const hint = document.getElementById("domains-derived-hint");
+  if (hint) hint.classList.toggle("hidden", !derivedOnly.length);
   updateScanEnabled();
 }
 function updateScanEnabled() { document.getElementById("scan").disabled = !document.getElementById("url").value; }
@@ -869,16 +951,18 @@ function agoLabel(ms) {
 }
 function wireFile(fileId, taId, stateId, label, srcName) {
   const f = document.getElementById(fileId), ta = document.getElementById(taId);
+  const derive = !!srcName && srcName.indexOf("mde") === 0;  // Defender exports carry DeviceName FQDNs
   f.addEventListener("change", () => {
     const file = f.files[0]; if (!file) return;
     if (srcName) IMPORT_AGE[srcName] = file.lastModified || 0;  // the export's own age
     const r = new FileReader();
-    r.onload = () => { ta.value = String(r.result || ""); markState(stateId, ta.value, label, srcName); };
+    r.onload = () => { ta.value = String(r.result || ""); markState(stateId, ta.value, label, srcName); if (derive) refreshDerivedDomains(); };
     r.readAsText(file);
   });
   ta.addEventListener("input", () => {
     if (srcName) delete IMPORT_AGE[srcName];  // pasted by hand — age unknown, don't claim one
     markState(stateId, ta.value, label, srcName);
+    if (derive) refreshDerivedDomains();
   });
 }
 function markState(stateId, text, label, srcName) {
