@@ -466,6 +466,13 @@
   .lh-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; font-style: normal; }
   .lh-hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 12px; }
   @media (prefers-reduced-motion: reduce) { .lh .flow { animation: none; } .lh .domain { animation: none; } .lh .riskpulse { animation: none; opacity: 1; } }
+  /* Compact landing diagram reused inside the import "Your public domains" panel. */
+  .lh-mini { max-width: none; width: 100%; margin: 0; padding: 0; }
+  .lh-mini svg { max-width: 320px; margin: 0 auto; }
+  .lh-mini .cap { font-size: 9px; letter-spacing: .4px; }
+  .lh-mini-cap { text-align: center; color: var(--muted); font-size: 11px; margin-top: 8px; }
+  .panel.fill .dmini { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; min-height: 150px; margin-top: 10px; opacity: .92; }
 </style>
 </head>
 <body>
@@ -535,8 +542,9 @@
           <button class="ghost sm" onclick="toggleSnip('domains_ps')">Show PowerShell</button>
         </div>
         <pre class="snip hidden" id="snip-domains_ps"></pre>
-        <textarea id="domains-txt" placeholder="…or paste your domains — one per line (or the Id column from Get-MgDomain)" style="flex:1;min-height:120px"></textarea>
+        <textarea id="domains-txt" placeholder="…or paste your domains — one per line (or the Id column from Get-MgDomain)" style="flex:0 0 auto;min-height:120px"></textarea>
         <div class="state" id="state-domains"></div>
+        <div class="dmini" id="domains-illus" aria-hidden="true"></div>
       </div>
       <div class="panel">
         <h3><span class="n">1</span>Defender device export</h3>
@@ -2247,6 +2255,51 @@ function landingHero() {
     <div class="lh-hint">Load your exports or sign in and scan — or press <b>Demo</b> above to try it with sample data.</div>
   </div>`;
 }
+function domainsMini() {
+  // A compact echo of landingHero() for the import panel's empty space — same
+  // classes, so it inherits the theme and the flowing-wire animation. Three lanes
+  // keep it legible at this size; it is decorative (aria-hidden on its holder).
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const flows = [
+    { sub: "www",    env: "Azure — Owned",  own: "owned", sw: true },
+    { sub: "shop",   env: "Third-party",    own: "hosted" },
+    { sub: "legacy", env: "Unknown owner",  own: "unknown" },
+  ];
+  const laneY = [46, 100, 154];
+  const DOM_X = 6, DOM_W = 66, DOM_CY = 100;
+  const SUB_X = 104, SUB_W = 70, ENV_X = 206, ENV_W = 88;
+  let wires = "", dots = "", chips = "", risk = "";
+  flows.forEach((f, i) => {
+    const y = laneY[i], c = f.own;
+    const p1 = `M ${DOM_X + DOM_W} ${DOM_CY} C ${DOM_X + DOM_W + 24} ${DOM_CY}, ${SUB_X - 24} ${y}, ${SUB_X} ${y}`;
+    const p2 = `M ${SUB_X + SUB_W} ${y} L ${ENV_X} ${y}`;
+    [[p1, c], [p2, f.sw ? "risk" : c]].forEach(([p, wc]) => { wires += `<path class="wire w-${wc} flow" d="${p}"/>`; });
+    if (!reduce) [[p1, c], [p2, f.sw ? "risk" : c]].forEach(([p, wc], k) =>
+      dots += `<circle r="2.8" class="dot-${wc}"><animateMotion dur="${1.6 + k * 0.2}s" begin="${i * 0.14}s" repeatCount="indefinite" path="${p}"/></circle>`);
+    chips += _lhChip(SUB_X, y, SUB_W, "node", f.sub, "nlabel");
+    chips += _lhChip(ENV_X, y, ENV_W, `node env-${c}`, f.env, "elabel");
+    if (f.sw) {
+      const cx = ENV_X + ENV_W - 11, cy = y - 10;
+      risk += `<circle class="riskring riskpulse" cx="${cx}" cy="${cy}" r="8"/>`
+        + `<circle class="riskdot" cx="${cx}" cy="${cy}" r="3.6"/>`
+        + `<text class="elabel" x="${cx}" y="${cy + 3}" text-anchor="middle" style="fill:#0b1017;font-size:9px">!</text>`
+        + `<text class="risklabel" x="${ENV_X + ENV_W / 2}" y="${y + 28}" text-anchor="middle">⚠ known exploit</text>`;
+    }
+  });
+  const domain = `<rect class="node domain" x="${DOM_X}" y="${DOM_CY - 38}" width="${DOM_W}" height="76" rx="10"/>`
+    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY - 2}" text-anchor="middle">contoso</text>`
+    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY + 16}" text-anchor="middle">.com</text>`;
+  const caps = `<text class="cap" x="${DOM_X + DOM_W / 2}" y="14" text-anchor="middle">DOMAIN</text>`
+    + `<text class="cap" x="${SUB_X + SUB_W / 2}" y="14" text-anchor="middle">NAME</text>`
+    + `<text class="cap" x="${ENV_X + ENV_W / 2}" y="14" text-anchor="middle">WHERE IT LIVES</text>`;
+  const svg = `<svg viewBox="0 0 300 190" role="img" aria-label="One domain's names resolve to hosts owned in Azure, hosted by a third party, or of unknown owner — with one owned host flagged as exploitable.">`
+    + wires + dots + domain + chips + risk + caps + `</svg>`;
+  return `<div class="lh lh-mini">${svg}<div class="lh-mini-cap">Every name you own — mapped to where it lives.</div></div>`;
+}
+function renderDomainsMini() {
+  const m = document.getElementById("domains-illus");
+  if (m) m.innerHTML = domainsMini();
+}
 function renderLanding() {
   const el = document.getElementById("result");
   if (!el || RUN) return;  // a scan owns #result once it has run
@@ -2256,7 +2309,7 @@ function renderLanding() {
     ? '<div class="empty">Load the exports above, then scan — or press <b>Demo</b> to try it with sample data.</div>'
     : landingHero();
 }
-updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth(); renderLanding();
+updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth(); renderLanding(); renderDomainsMini();
 </script>
 </body>
 </html>
