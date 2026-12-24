@@ -889,15 +889,22 @@ function markState(stateId, text, label, srcName) {
   el.classList.toggle("ok", !!text.trim());
 }
 
-// Keep the app-registration help and the secondary buttons tucked away until
-// wanted — the landing stays Client ID / Tenant ID / Sign in. Auto-opens after
-// sign-in so Connect Azure is right there.
+// Keep the app-registration help and the secondary buttons (Connect Azure,
+// Check sources, the scope requirements) tucked away under "Setup & Azure" —
+// before AND after sign-in. The landing, and the signed-in panel, stay just
+// Client ID / Tenant ID / Sign in. Sources load lazily the first time the
+// details are opened, so nothing is pulled while the panel is hidden.
+let liveSourcesLoaded = false;
 function setLiveDetails(open) {
   const d = document.getElementById("live-details");
   const b = document.getElementById("live-more");
   if (!d || !b) return;
   d.classList.toggle("hidden", !open);
   b.textContent = open ? "Setup & Azure ▴" : "Setup & Azure ▾";
+  if (open && !liveSourcesLoaded && document.getElementById("live-auth").classList.contains("ok")) {
+    liveSourcesLoaded = true;
+    loadLiveSources();
+  }
 }
 function toggleLiveDetails() { setLiveDetails(document.getElementById("live-details").classList.contains("hidden")); }
 async function refreshAuth() {
@@ -911,9 +918,8 @@ async function refreshAuth() {
     top.innerHTML = `Signed in: ${me.account} · <a href="/auth/logout">sign out</a>`;
     live.innerHTML = `✓ Signed in as <b>${me.account}</b> · <a href="/auth/logout">sign out</a>`;
     live.classList.add("ok");
-    setLiveDetails(true);  // reveal Connect Azure + sources once signed in
+    setLiveDetails(false);  // keep setup/Azure/sources hidden behind the toggle, even signed in
     await loadLiveDomains();
-    loadLiveSources();
     if (localStorage.getItem("dx_signin_return")) {  // just came back from sign-in
       localStorage.removeItem("dx_signin_return");
       setMode("live");            // stay on the app-registration tab
@@ -923,6 +929,7 @@ async function refreshAuth() {
     top.innerHTML = "";  // not signed in — the Import/Pull-live tabs already say this; keep the top clear
     live.textContent = "Not signed in — enter a Client ID and sign in.";
     live.classList.remove("ok");
+    liveSourcesLoaded = false;  // a later sign-in re-checks sources when the panel is first opened
   }
 }
 
