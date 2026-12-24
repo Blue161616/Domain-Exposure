@@ -93,6 +93,10 @@ def _software_label(vendor: str, name: str, version: str) -> str:
 # it is unsound, and the UI must say so.
 AH_EXPORT_CAP = 100000
 
+# A public IP reported by this many or more distinct Defender devices is treated
+# as a shared NAT/egress address: coverage can't be attributed to a single host.
+SHARED_IP_MIN = 2
+
 
 def looks_truncated(text: str, cap: int = AH_EXPORT_CAP) -> bool:
     """True when a Defender CSV export looks cut off at the advanced-hunting cap.
@@ -177,8 +181,12 @@ def parse_defender(text: str):
         return {}, SourceResult(name, SourceStatus.ERROR, "could not parse Defender CSV (need a header row)")
     header = _header_keys(rows)
     out: dict[str, dict] = {}
+    all_devices: set[str] = set()       # distinct devices in the export (not IPs)
+    ip_devices: dict[str, set] = {}     # ip → distinct devices that report it
     for row in rows:
         device = _first(row, "devicename", "name") or "device"
+        dev_key = (_first(row, "deviceid") or device).lower()
+        all_devices.add(dev_key)
         onboarding = _first(row, "onboardingstatus")
         facing = _first(row, "isinternetfacing").lower() in ("true", "1", "yes")
         os_plat = _first(row, "osplatform", "os")
@@ -194,8 +202,17 @@ def parse_defender(text: str):
                     "internet_facing": facing,
                     "os": os_str,
                 }
+                ip_devices.setdefault(ip, set()).add(dev_key)
+    # A public IP reported by several distinct devices is a shared NAT/egress
+    # address — a device on it does not prove coverage of a specific host.
+    for ip, entry in out.items():
+        n = len(ip_devices.get(ip, ()))
+        entry["device_count"] = n
+        entry["shared"] = n >= SHARED_IP_MIN
     missing = _missing(header, [("deviceid", "DeviceId"), ("devicetype", "DeviceType")])
-    return out, SourceResult(name, SourceStatus.OK, count=len(out), missing_fields=missing)
+    # Count distinct devices, not IP rows: the export describes devices, and a
+    # shared egress IP would otherwise make the device total look far smaller.
+    return out, SourceResult(name, SourceStatus.OK, count=len(all_devices), missing_fields=missing)
 
 
 def parse_defender_software(text: str) -> dict[str, list[str]]:

@@ -103,6 +103,8 @@ def attribute_ip(
         rec.mde_onboarding = mde.get("onboarding", "") or mde.get("onboardingStatus", "")
         rec.mde_os = mde.get("os", "") or mde.get("osplatform", "")
         rec.mde_internet_facing = bool(mde.get("internet_facing"))
+        rec.mde_shared_ip = bool(mde.get("shared"))
+        rec.mde_ip_device_count = int(mde.get("device_count", 0) or 0)
         if joined_by_name:
             rec.notes.append(
                 f"Defender device '{rec.mde_device}' matched by VM name — its "

@@ -96,6 +96,13 @@ _NETDEV_HOST_RE = re.compile(
     re.I,
 )
 
+# Azure resource / "associated to" name tokens that identify a managed edge or
+# gateway appliance (Defender for Endpoint cannot run on it), even when the export
+# carries no backend pool. Kept specific so a real VM named "...-gw01" or an
+# "appliance" VM (e.g. a Veeam helper) is not mis-swept into "not applicable".
+_WAF_NAME_RE = re.compile(r"(?:^|[.\-_])(wafv2|waf|appgw|agw|appgateway|app-gateway|frontdoor|afd)(?:$|[.\-_0-9])", re.I)
+_BASTION_NAME_RE = re.compile(r"(?:^|[.\-_])bastion(?:$|[.\-_0-9])", re.I)
+
 _WEB_BANNER_RE = re.compile(r"iis|internet information|nginx|openresty|apache|httpd|tomcat|lighttpd", re.I)
 # Software/services an App Service-style PaaS endpoint never exposes but a real
 # host (VM) does: an SSH or RDP service, or a database engine.
@@ -237,6 +244,17 @@ def classify_asset_type(rec, hostnames=None, m365: str = ""):
         vm = f" ({rec.azure_vm_name})" if rec.azure_vm_name else ""
         return t, "high", f"Azure VM osType {os_type}{vm}"
 
+    # 3b. No VM behind the IP, but the Azure resource / "associated to" name
+    #     identifies a managed gateway appliance — a WAF/App Gateway or a Bastion.
+    #     Checked after osType so a real VM (which Azure confirms) is never swept in.
+    if not rec.azure_vm_name:
+        aname = f"{rec.azure_attached_to} {rec.azure_resource_id}".strip()
+        shown = rec.azure_attached_to or rec.azure_resource_id
+        if _WAF_NAME_RE.search(aname):
+            return AssetType.WAF_LB, "high", f"Azure name '{shown}' — WAF / application gateway"
+        if _BASTION_NAME_RE.search(aname):
+            return AssetType.NETWORK_DEVICE, "high", f"Azure Bastion by name ('{shown}') — managed service"
+
     # 4. Defender device that Defender flags internet-facing here → host evidence.
     dtype = (rec.mde_device_type or "").lower()
     if "network" in dtype:
@@ -300,6 +318,14 @@ def classify_mde(rec, ownership: Ownership, asset_type: AssetType, confidence: s
 
     # A confirmed Windows/Linux host.
     if firm and asset_type.is_host:
+        if rec.mde_device and getattr(rec, "mde_shared_ip", False):
+            # Many devices report this public IP — a shared NAT/egress address.
+            # The device that happens to map here does not prove this host is
+            # monitored, so don't count it as covered.
+            n = getattr(rec, "mde_ip_device_count", 0)
+            return MdeStatus.IDENTIFY_FIRST, (
+                f"shared NAT/egress IP — {n} Defender devices report it; "
+                "confirm which host is exposed before counting coverage")
         host_evidence = bool(rec.azure_os_type) or bool(rec.mde_internet_facing)
         if rec.mde_device and host_evidence:
             return MdeStatus.COVERED, f"matched to {rec.mde_device}"

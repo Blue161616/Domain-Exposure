@@ -75,6 +75,8 @@ class IpRecord:
     mde_onboarding: str = ""
     mde_os: str = ""  # OS from Defender (passive — only for monitored devices)
     mde_internet_facing: bool = False  # Defender flagged this device internet-facing on this IP
+    mde_shared_ip: bool = False  # this public IP is reported by several Defender devices (shared NAT/egress)
+    mde_ip_device_count: int = 0  # how many distinct Defender devices report this IP
     mde_software: list[str] = field(default_factory=list)  # Defender TVM inventory
     mde_vulns: list[dict] = field(default_factory=list)  # Defender TVM known CVEs on the device
     named_location: str = ""  # trusted named-location display name
