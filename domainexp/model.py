@@ -162,6 +162,9 @@ class Run:
     vuln_truncated: bool = False
     software_truncated: bool = False
     vuln_device_count: int = 0  # devices the imported Defender CVE export covers
+    # Hygiene review of the Entra trusted named locations (public resolvers,
+    # private/reserved ranges, over-broad ranges, duplicates) — advisory only.
+    trusted_location_warnings: list = field(default_factory=list)
 
     def summary(self) -> dict:
         counts: dict[str, int] = {b.value: 0 for b in Bucket}
@@ -195,4 +198,5 @@ class Run:
             "vuln_truncated": self.vuln_truncated,
             "software_truncated": self.software_truncated,
             "vuln_device_count": self.vuln_device_count,
+            "trusted_location_warnings": self.trusted_location_warnings,
         }
