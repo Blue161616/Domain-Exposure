@@ -26,7 +26,7 @@ const api = new Function(
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
             assetSignal, assetExploitState, riskyPorts, dedupSoftware, modeSubtitle,
-            summarizeActions, rankThreatCards };`
+            summarizeActions, rankThreatCards, isOwnedAsset };`
 )();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
@@ -191,6 +191,18 @@ test("names that share an address merge into one host", () => {
   const shared = merged.find(h => h.ips.some(r => r.ip === "1.1.1.1"));
   assert.deepEqual(shared.names.sort(), ["ex", "www.ex"]);
   assert.equal(shared.host, "ex");             // apex (fewest labels) is the representative
+});
+
+test("isOwnedAsset: an owned IP is kept even with no hostname or web port", () => {
+  // The signals that keep a bare IP's row (Azure resource / Defender device /
+  // ownership 'ours' / trusted named location) — the fix for hidden owned hosts.
+  assert.equal(api.isOwnedAsset({ ips: [{ owned: true, ports: [] }] }), true);
+  assert.equal(api.isOwnedAsset({ ips: [{ monitored: true, ports: [] }] }), true);
+  assert.equal(api.isOwnedAsset({ ips: [{ ownership: "ours", ports: [] }] }), true);
+  assert.equal(api.isOwnedAsset({ ips: [{ named_location: "HQ", ports: [] }] }), true);
+  // An unowned bare IP with no web port is not kept (dropped as before).
+  assert.equal(api.isOwnedAsset({ ips: [{ ownership: "third_party", owned: false, monitored: false }] }), false);
+  assert.equal(api.isOwnedAsset({ ips: [] }), false);
 });
 
 test("owner grouping maps ownership to Internal / Partner / Unknown", () => {
