@@ -8,6 +8,7 @@ functions over an IpRecord, fully unit-testable with no network.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from enum import Enum
 
@@ -374,3 +375,82 @@ def apply_exposure(rec, hostnames=None, monitored_devices=None) -> None:
     rec.mde_reason = mde_reason
     if asset_type is AssetType.WAF_LB and rec.azure_backend_hosts:
         rec.backends = evaluate_backends(rec, monitored_devices)
+
+
+# ── Entra trusted named-location hygiene ──────────────────────────────────────
+
+# Well-known public DNS resolvers — never a legitimate "trusted office location".
+_PUBLIC_RESOLVERS = {
+    "1.1.1.1": "Cloudflare", "1.0.0.1": "Cloudflare", "1.1.1.2": "Cloudflare", "1.1.1.3": "Cloudflare",
+    "8.8.8.8": "Google", "8.8.4.4": "Google",
+    "9.9.9.9": "Quad9", "149.112.112.112": "Quad9",
+    "208.67.222.222": "OpenDNS", "208.67.220.220": "OpenDNS",
+    "94.140.14.14": "AdGuard", "94.140.15.15": "AdGuard",
+    "4.2.2.1": "Level3", "4.2.2.2": "Level3", "64.6.64.6": "Verisign",
+    "2606:4700:4700::1111": "Cloudflare", "2606:4700:4700::1001": "Cloudflare",
+    "2001:4860:4860::8888": "Google", "2001:4860:4860::8844": "Google",
+}
+_BROAD_IPV4_PREFIX = 16  # an IPv4 range at /16 or shorter is broader than a site
+
+# RFC 5737 / 3849 documentation ranges are public placeholders (used in demos and
+# tests), so they must not be mistaken for private/reserved space by the check.
+_DOC_NETS = [ipaddress.ip_network(c) for c in
+             ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")]
+
+_HYGIENE_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
+def _is_doc_range(addr) -> bool:
+    return any(addr.version == d.version and addr in d for d in _DOC_NETS)
+
+
+def named_location_hygiene(ranges) -> list[dict]:
+    """Review Entra trusted named locations (pure; no network).
+
+    A trusted named location tells Entra "this public range is ours" and relaxes
+    Conditional Access from it — so a public DNS resolver, a private/reserved
+    address, an over-broad range, or the same range under several names is worth
+    flagging. Returns findings (most serious first); each is
+    {severity, cidr, name, issue}. Never asserts a range is wrong — only that it
+    should be reviewed.
+    """
+    findings: list[dict] = []
+    by_cidr: dict[str, set] = {}
+    for cidr, name in ranges or []:
+        name = (name or "").strip() or "trusted location"
+        try:
+            net = ipaddress.ip_network(cidr, strict=False)
+        except (ValueError, TypeError):
+            findings.append({"severity": "medium", "cidr": str(cidr), "name": name,
+                             "issue": "not a valid CIDR — cannot be evaluated"})
+            continue
+        key = str(net)
+        by_cidr.setdefault(key, set()).add(name)
+        # A small range that is (or contains) a known public resolver.
+        resolver = ""
+        if net.num_addresses <= 256:
+            for rip, prov in _PUBLIC_RESOLVERS.items():
+                try:
+                    if ipaddress.ip_address(rip) in net:
+                        resolver = prov
+                        break
+                except ValueError:
+                    continue
+        addr = net.network_address
+        if resolver:
+            findings.append({"severity": "high", "cidr": key, "name": name,
+                             "issue": f"public DNS resolver ({resolver}) — not an office network; review or remove"})
+        elif (not _is_doc_range(addr) and (addr.is_private or addr.is_loopback
+              or addr.is_link_local or addr.is_reserved or addr.is_multicast
+              or addr.is_unspecified)):
+            findings.append({"severity": "high", "cidr": key, "name": name,
+                             "issue": "private or reserved address — not a public internet location"})
+        elif net.version == 4 and net.prefixlen <= _BROAD_IPV4_PREFIX:
+            findings.append({"severity": "medium", "cidr": key, "name": name,
+                             "issue": f"very large range ({net.num_addresses:,} addresses) — broader than a site; review"})
+    for key, names in by_cidr.items():
+        if len(names) >= 2:
+            findings.append({"severity": "low", "cidr": key, "name": ", ".join(sorted(names)),
+                             "issue": f"trusted under {len(names)} names — likely a duplicate; dedupe"})
+    findings.sort(key=lambda f: (_HYGIENE_ORDER.get(f["severity"], 3), f["cidr"]))
+    return findings

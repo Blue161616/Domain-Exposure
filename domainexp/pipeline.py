@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from .asn import provider_from_owner
 from .software_filter import web_software_only
 from .classify import attribute_ip, build_trusted_networks, index_mde_by_name, short_name
-from .exposure import apply_exposure
+from .exposure import apply_exposure, named_location_hygiene
 from .threats import evaluate_all, load_profiles, load_demo_profiles, meta_of
 from .discovery.apex import (
     crtsh_subdomains,
@@ -352,6 +352,7 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
             # vulnerability data is available, so "patched" can be asserted.
             vuln_present = vuln_res is not None and vuln_res.status == SourceStatus.OK
         run.sources = results
+        run.trusted_location_warnings = named_location_hygiene(nl_ranges)
         trusted_nets = build_trusted_networks(nl_ranges)
         mde_by_name = index_mde_by_name(mde_map)
         for ip in sorted(all_ips):
@@ -440,7 +441,17 @@ def demo_run() -> Run:
              "version": "10.0.14393", "severity": "Critical"},
         ],
     }
-    trusted_nets = build_trusted_networks([("198.51.100.0/24", "HQ Amsterdam")])
+    # Trusted named locations — one real office range plus a few deliberately
+    # messy fictional entries so the hygiene panel has something to show.
+    demo_nl = [
+        ("198.51.100.0/24", "HQ Amsterdam"),
+        ("198.51.100.0/24", "Amsterdam Office"),   # same range, second name → duplicate
+        ("1.1.1.1/32", "Location1"),               # a public DNS resolver, not an office
+        ("10.8.0.0/16", "Old VPN pool"),           # a private range
+        ("45.80.0.0/15", "Spare DC range"),        # far broader than a site
+    ]
+    trusted_nets = build_trusted_networks(demo_nl)
+    run.trusted_location_warnings = named_location_hygiene(demo_nl)
 
     hosts = [
         ("www.contoso.example", "subfinder", ["20.50.1.10"]),

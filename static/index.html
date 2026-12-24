@@ -181,6 +181,14 @@
   .xt .foot .warn { color: #fbbf24; flex: 1 1 420px; line-height: 1.45; }
   .ovw-warn { margin: 10px 0 2px; padding: 9px 13px; border: 1px solid rgba(251,191,36,.45);
     background: rgba(251,191,36,.10); border-radius: 8px; color: #fbbf24; font-size: 12.5px; line-height: 1.5; }
+  .ovw-warn.tloc { color: var(--text); border-color: rgba(88,166,255,.4); background: rgba(88,166,255,.08); }
+  .tloc-h { font-weight: 600; color: #58a6ff; }
+  .tloc-sub { color: var(--muted); font-size: 11.5px; margin: 2px 0 7px; }
+  .tloc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+  .tloc-row { font-size: 12px; line-height: 1.4; }
+  .tloc-row code { color: var(--accent-2); }
+  .tloc-name { color: var(--muted); }
+  .tloc-high code { color: #f85149; } .tloc-medium code { color: #fbbf24; }
   .xt .foot button { color: #7db0ff; display: inline; }
   .xt .foot .foot-r { margin-left: auto; display: inline-flex; gap: 20px; align-items: center; }
   .xt.collapsed { padding: 10px 16px; }
@@ -1012,6 +1020,24 @@ function coverageBanner() {
     + `100,000-row advanced-hunting cap${covers}. Hosts it does not cover are shown as `
     + `“to verify”, never “patched”. Narrow the export to internet-facing devices and re-import.</div>`;
 }
+// Entra trusted named-location hygiene: a trusted location relaxes Conditional
+// Access from a public range, so public resolvers, private/over-broad ranges and
+// duplicates are worth a review. Advisory — computed server-side (RUN.trusted_location_warnings).
+const SEV_RANK = { high: 0, medium: 1, low: 2 };
+function trustedLocationsNote() {
+  const w = (RUN && RUN.trusted_location_warnings) || [];
+  if (!w.length) return "";
+  const CAP = 8, shown = w.slice(0, CAP), extra = w.length - CAP;
+  const rows = shown.map(f => `<li class="tloc-row tloc-${esc(f.severity || "low")}">`
+    + `<code>${esc(f.cidr)}</code> <span class="tloc-name">${esc(f.name)}</span>`
+    + ` — ${esc(f.issue)}</li>`).join("");
+  return `<div class="ovw-warn tloc"><div class="tloc-h">⚑ Trusted locations to review `
+    + `<span class="muted">(${w.length})</span></div>`
+    + `<div class="tloc-sub">A trusted named location relaxes Conditional Access from that range — confirm each is really yours.</div>`
+    + `<ul class="tloc-list">${rows}</ul>`
+    + (extra > 0 ? `<div class="muted" style="margin-top:4px">+${extra} more in the Entra export</div>` : "")
+    + `</div>`;
+}
 // The overview: a one-line conclusion, then one filter card per tracked web
 // exploit. Everything is derived from the live run — nothing is hard-coded.
 function renderOverview(assets) {
@@ -1069,6 +1095,7 @@ function renderOverview(assets) {
   el.innerHTML = `<div class="ovw">
     <div class="ovw-head"><h2>${esc(headline)}</h2><p>${esc(affLine)}${esc(chkLine)}</p></div>
     ${coverageBanner()}
+    ${trustedLocationsNote()}
     ${summaryHtml}
     <div class="xcards">${cards}</div></div>`;
 }

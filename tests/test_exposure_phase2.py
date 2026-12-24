@@ -5,7 +5,7 @@ from __future__ import annotations
 from domainexp.exposure import (
     Ownership, AssetType, MdeStatus,
     apply_exposure, classify_ownership, classify_asset_type, classify_mde,
-    microsoft365_service,
+    microsoft365_service, named_location_hygiene,
 )
 from domainexp.model import IpRecord
 from domainexp.pipeline import demo_run
@@ -121,6 +121,38 @@ def test_shared_ip_is_not_counted_as_covered():
     apply_exposure(shared)
     assert shared.mde_status == MdeStatus.IDENTIFY_FIRST.value
     assert "shared" in shared.mde_reason.lower()
+
+
+# ── Entra trusted named-location hygiene ──────────────────────────────────────
+
+def test_named_location_hygiene_flags_resolver_private_broad_duplicate():
+    ranges = [
+        ("1.1.1.1/32", "Location1"),            # a public DNS resolver (Cloudflare)
+        ("10.8.0.0/16", "Old VPN pool"),        # private RFC1918
+        ("45.80.0.0/15", "Spare DC range"),     # far broader than a site
+        ("80.22.146.80/28", "Rome office"),     # a real public range under two names…
+        ("80.22.146.80/28", "ITA-Roma"),        # …→ duplicate
+        ("84.17.52.0/29", "Zurich office"),     # clean → no finding
+    ]
+    f = named_location_hygiene(ranges)
+    by_cidr = {x["cidr"]: x for x in f}
+    assert f[0]["severity"] == "high"                       # most serious first
+    assert "Cloudflare" in by_cidr["1.1.1.1/32"]["issue"]
+    assert by_cidr["1.1.1.1/32"]["severity"] == "high"
+    assert by_cidr["10.8.0.0/16"]["severity"] == "high" and "private" in by_cidr["10.8.0.0/16"]["issue"]
+    assert by_cidr["45.80.0.0/15"]["severity"] == "medium" and "broader" in by_cidr["45.80.0.0/15"]["issue"]
+    dup = by_cidr["80.22.146.80/28"]
+    assert dup["severity"] == "low" and "duplicate" in dup["issue"] and "2 names" in dup["issue"]
+    assert "84.17.52.0/29" not in by_cidr                   # a clean range is never flagged
+
+
+def test_named_location_hygiene_empty_doc_range_and_bad_cidr():
+    assert named_location_hygiene([]) == []
+    assert named_location_hygiene(None) == []
+    # RFC 5737 documentation ranges are public placeholders → not flagged private.
+    assert named_location_hygiene([("198.51.100.0/24", "HQ")]) == []
+    bad = named_location_hygiene([("not-a-cidr", "Oops")])
+    assert bad and "valid CIDR" in bad[0]["issue"]
 
 
 # ── acceptance test 4: WAF with two backends, one without MDE ──────────────────
