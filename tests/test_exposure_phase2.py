@@ -78,6 +78,51 @@ def test_mde_missing_stays_coverage_gap_wording():
     assert MdeStatus.MDE_MISSING.label == "MDE missing"
 
 
+# ── appliance recognised by Azure name; shared-IP coverage guard ──────────────
+
+def test_waf_by_azure_name_without_backend_is_not_applicable():
+    # A WAF/App-Gateway public IP whose export carried no backend pool is still
+    # recognised by its Azure name → Defender not applicable, not a coverage gap.
+    rec = _rec(azure_resource_id="weu-app-wafv2-p-pip", azure_attached_to="weu-app-wafv2-p")
+    t, conf, _ = classify_asset_type(rec)
+    assert t is AssetType.WAF_LB and conf == "high"
+    apply_exposure(rec)
+    assert rec.mde_status == MdeStatus.NOT_APPLICABLE.value
+
+
+def test_bastion_by_azure_name_is_not_applicable():
+    rec = _rec(azure_resource_id="cusrmt-bastion-p-Pip", azure_attached_to="cusrmt-bastion-p")
+    t, conf, _ = classify_asset_type(rec)
+    assert t is AssetType.NETWORK_DEVICE and conf == "high"
+    apply_exposure(rec)
+    assert rec.mde_status == MdeStatus.NOT_APPLICABLE.value
+
+
+def test_appliance_word_in_name_does_not_sweep_a_real_host():
+    # A Veeam helper has "appliance" in its name but is a real host — it must stay
+    # visible (not hidden as "not applicable" by a loose name match).
+    rec = _rec(azure_resource_id="veeam-linux-helper-appliance-2irysip",
+               azure_attached_to="veeam-linux-helper-appliance-2irysnetinterface")
+    t, _, _ = classify_asset_type(rec)
+    assert t not in (AssetType.WAF_LB, AssetType.NETWORK_DEVICE)
+    apply_exposure(rec)
+    assert rec.mde_status != MdeStatus.NOT_APPLICABLE.value
+
+
+def test_shared_ip_is_not_counted_as_covered():
+    # A host whose only MDE link is a public IP that many devices report (shared
+    # NAT/egress) must not read as Covered — the device there isn't proof.
+    base = dict(azure_resource_id="web-pip", azure_os_type="Windows",
+                azure_vm_name="WEB01", mde_device="WEB01", mde_internet_facing=True)
+    covered = _rec(**base)
+    apply_exposure(covered)
+    assert covered.mde_status == MdeStatus.COVERED.value        # single-device IP
+    shared = _rec(**base, mde_shared_ip=True, mde_ip_device_count=206)
+    apply_exposure(shared)
+    assert shared.mde_status == MdeStatus.IDENTIFY_FIRST.value
+    assert "shared" in shared.mde_reason.lower()
+
+
 # ── acceptance test 4: WAF with two backends, one without MDE ──────────────────
 
 def test_t4_waf_backends_evaluated_separately():

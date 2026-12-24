@@ -67,6 +67,24 @@ def test_parse_defender_reads_device_id_and_type():
     assert rec.mde_os == "WindowsServer2022 10.0.20348"
 
 
+def test_parse_defender_counts_devices_and_flags_shared_ips():
+    # Count distinct devices, not IP rows; flag a public IP that several devices
+    # report as shared (a NAT/egress address), so coverage is not mis-attributed.
+    csv = (
+        "DeviceName,DeviceId,IsInternetFacing,PublicIP\n"
+        "A,d1,false,198.51.100.9\n"
+        "B,d2,false,198.51.100.9\n"
+        "C,d3,true,198.51.100.9\n"       # three devices share one egress IP
+        "EDGE,d4,true,203.0.113.7\n"     # its own public IP
+    )
+    mde_map, res = parse_defender(csv)
+    assert res.count == 4                  # four devices across two IPs
+    assert mde_map["198.51.100.9"]["shared"] is True
+    assert mde_map["198.51.100.9"]["device_count"] == 3
+    assert mde_map["203.0.113.7"]["shared"] is False
+    assert mde_map["203.0.113.7"]["device_count"] == 1
+
+
 def test_parse_defender_old_export_flags_missing_device_columns():
     csv = (
         "DeviceName,IsInternetFacing,PublicIP,OSPlatform\n"
