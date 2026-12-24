@@ -36,7 +36,7 @@ const custApi = new Function(`var CHECK;${src}\n${ecvSrc}\n return { evalCustomV
 // normDomain + parseDomainsText — the domains picker's input parser, shared by
 // the paste box and the new file upload. Extracted on their own.
 const domSrc = html.slice(html.indexOf("function normDomain"), html.indexOf("function setDomains"));
-const domApi = new Function(`${domSrc} return { normDomain, parseDomainsText };`)();
+const domApi = new Function(`${domSrc} return { normDomain, parseDomainsText, registrableDomain, domainsFromDeviceCsv };`)();
 
 test("aliases: IIS and Internet Information resolve to the same matcher group", () => {
   assert.deepEqual(api.productMatchers("IIS"), api.productMatchers("Internet Information"));
@@ -109,4 +109,41 @@ test("domains parser: a Get-MgDomain CSV and a plain list yield the same domains
   // A URL or a wildcard is normalised to its bare registrable host.
   assert.equal(domApi.normDomain("https://www.blue16.nl/path"), "www.blue16.nl");
   assert.equal(domApi.normDomain("*.example.com"), "example.com");
+});
+
+test("registrableDomain: eTLD+1, internal suffixes and IPs dropped", () => {
+  const r = domApi.registrableDomain;
+  // gTLD / ccTLD → last two labels, however deep the host.
+  assert.equal(r("cn.bup.ad.pvmgrp.org"), "pvmgrp.org");
+  assert.equal(r("host01.example.com"), "example.com");
+  assert.equal(r("sede.perfetti.it"), "perfetti.it");
+  // Multi-label ccTLD second levels keep three labels.
+  assert.equal(r("pc.acme.co.in"), "acme.co.in");
+  assert.equal(r("pc.acme.com.tr"), "acme.com.tr");
+  // Internal / reserved suffixes are not public domains.
+  assert.equal(r("srv.perfettivanmelle.local"), "");
+  assert.equal(r("db.vmrussia.loc"), "");
+  assert.equal(r("x.rechenzentrum.lokal"), "");
+  // Single label, IP address, and blank input all yield "".
+  assert.equal(r("workstation"), "");
+  assert.equal(r("10.1.2.3"), "");
+  assert.equal(r(""), "");
+});
+
+test("domainsFromDeviceCsv: public org domains from column 1, vendor noise excluded", () => {
+  // Real-shape Defender export: DeviceName is field 1; vendor names sit in later
+  // columns and must NOT leak into the picker. BOM on the header is tolerated.
+  const csv =
+    "\uFEFFDeviceName,DeviceId,SoftwareVendor,SoftwareName\r\n" +
+    "nld5.perfettivanmelle.local,1,redhat,redhat.com package\r\n" +   // internal suffix → dropped
+    "cn.ad.pvmgrp.org,2,qgis,qgis.org tool\r\n" +                      // org domain, vendor in col 4
+    "shop.perfettivanmelle.com,3,draw.io,draw.io app\r\n" +
+    "sede.perfetti.it,4,microsoft,office\r\n" +
+    "10.0.0.5,5,vendor,thing\r\n";                                     // IP-named device → dropped
+  const got = domApi.domainsFromDeviceCsv(csv).sort();
+  assert.deepEqual(got, ["perfetti.it", "perfettivanmelle.com", "pvmgrp.org"]);
+  // Vendor domains that appear only in the software columns never show up.
+  assert.ok(!got.includes("redhat.com"));
+  assert.ok(!got.includes("qgis.org"));
+  assert.ok(!got.includes("draw.io"));
 });
