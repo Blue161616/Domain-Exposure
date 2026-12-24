@@ -179,6 +179,8 @@
   .xt td.on, .xt th.on { background: rgba(63,169,255,.16); }
   .xt .foot { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 10px 16px; font-size: 12.5px; color: var(--muted); }
   .xt .foot .warn { color: #fbbf24; flex: 1 1 420px; line-height: 1.45; }
+  .ovw-warn { margin: 10px 0 2px; padding: 9px 13px; border: 1px solid rgba(251,191,36,.45);
+    background: rgba(251,191,36,.10); border-radius: 8px; color: #fbbf24; font-size: 12.5px; line-height: 1.5; }
   .xt .foot button { color: #7db0ff; display: inline; }
   .xt .foot .foot-r { margin-left: auto; display: inline-flex; gap: 20px; align-items: center; }
   .xt.collapsed { padding: 10px 16px; }
@@ -993,6 +995,23 @@ function render() {
   renderTable();
   drawMap();
 }
+// Honest coverage note (import mode): a Defender CSV export truncated at the
+// 100,000-row advanced-hunting cap cannot clear hosts to "patched", so warn and
+// say how few devices the CVE export actually covered.
+function coverageBanner() {
+  if (!RUN || RUN.source_mode !== "import") return "";
+  const cut = [];
+  if (RUN.vuln_truncated) cut.push("Defender CVE export");
+  if (RUN.software_truncated) cut.push("software-inventory export");
+  if (!cut.length) return "";
+  const n = RUN.vuln_device_count || 0;
+  const covers = RUN.vuln_truncated
+    ? ` — the CVE export covers only ${n} device${n === 1 ? "" : "s"}` : "";
+  const verb = cut.length === 1 ? "appears" : "appear";
+  return `<div class="ovw-warn">⚠ The ${cut.join(" and the ")} ${verb} truncated at the `
+    + `100,000-row advanced-hunting cap${covers}. Hosts it does not cover are shown as `
+    + `“to verify”, never “patched”. Narrow the export to internet-facing devices and re-import.</div>`;
+}
 // The overview: a one-line conclusion, then one filter card per tracked web
 // exploit. Everything is derived from the live run — nothing is hard-coded.
 function renderOverview(assets) {
@@ -1049,6 +1068,7 @@ function renderOverview(assets) {
     : `<div class="ciso ciso-clear">No open actions — nothing is confirmed affected or without confirmed coverage.</div>`;
   el.innerHTML = `<div class="ovw">
     <div class="ovw-head"><h2>${esc(headline)}</h2><p>${esc(affLine)}${esc(chkLine)}</p></div>
+    ${coverageBanner()}
     ${summaryHtml}
     <div class="xcards">${cards}</div></div>`;
 }

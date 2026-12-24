@@ -87,6 +87,18 @@ def test_patched_needs_recent_data_not_just_a_device():
     assert v["verdict"] == "needs_checking"
 
 
+def test_onboarded_but_cve_data_missing_is_needs_checking_not_patched():
+    # Onboarded, product present, but this run's Defender CVE data does not cover
+    # the device (e.g. a truncated export) → cannot assert patched; stay to-verify.
+    rec = _rec(mde_device="WEB07", mde_onboarding="Onboarded",
+               mde_software=["Microsoft IIS 10.0.20348"])
+    v = evaluate_ip(IIS_CVE, rec, vuln_data_present=False)  # coverage False for this device
+    assert v["verdict"] == "needs_checking"
+    assert v["verdict"] != "patched"
+    assert v["source"] == "defender"
+    assert "does not cover" in v["evidence"]
+
+
 def test_shodan_cve_is_unconfirmed_not_confirmed():
     rec = _rec(software=["Microsoft IIS 10.0"], vulns=["CVE-2026-105519"])  # Shodan only
     v = evaluate_ip(IIS_CVE, rec, vuln_data_present=False)

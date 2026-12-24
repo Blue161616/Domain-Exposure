@@ -88,6 +88,23 @@ def _software_label(vendor: str, name: str, version: str) -> str:
     return " ".join(x for x in [vendor.title() if vendor else "", name, version] if x).strip()
 
 
+# Defender advanced-hunting caps a CSV export at this many result rows. An export
+# at (or above) the cap is almost certainly cut off — so any "patched" read from
+# it is unsound, and the UI must say so.
+AH_EXPORT_CAP = 100000
+
+
+def looks_truncated(text: str, cap: int = AH_EXPORT_CAP) -> bool:
+    """True when a Defender CSV export looks cut off at the advanced-hunting cap.
+
+    A cheap line count: header + data rows. The final row may lack a trailing
+    newline, so count("\\n") can be one short — hence the +1. Blank text is not
+    truncated (there is simply no export)."""
+    if not (text or "").strip():
+        return False
+    return text.count("\n") + 1 >= cap
+
+
 # ── csv helpers ──────────────────────────────────────────────────────────────
 
 def _norm(key: str) -> str:

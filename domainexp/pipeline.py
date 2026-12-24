@@ -24,7 +24,7 @@ from .discovery.resolve import cname_target, dns_provider, resolve_host
 from .discovery.subfinder import run_subfinder
 from .geo import geolocate
 from .imports import (
-    parse_azure, parse_defender, parse_defender_software,
+    looks_truncated, parse_azure, parse_defender, parse_defender_software,
     parse_defender_vulnerabilities, parse_entra,
 )
 from .model import Bucket, HostRecord, Run, SourceResult, SourceStatus
@@ -283,14 +283,27 @@ def _apply_exposure(run: Run, mde_map: dict, software_map: dict, vuln_map: dict)
         apply_exposure(rec, hostnames=host_of.get(ip, []), monitored_devices=monitored)
 
 
-def _apply_threats(run: Run, vuln_data_present: bool, extra_profiles: list | None = None) -> None:
+def _apply_threats(run: Run, vuln_data_present: bool = False,
+                   covered_devices: set | None = None,
+                   extra_profiles: list | None = None) -> None:
     """Evaluate every IP record against every threat profile (Phase 4).
+
+    Defender-CVE coverage is decided per host. When ``covered_devices`` is given
+    (import mode), a host counts as covered only if its Defender device appears in
+    the imported CVE export — a truncated or partial export leaves the rest "to
+    verify", never "patched". When it is ``None`` (live/demo), ``vuln_data_present``
+    applies to every device (a successful hunting query covers them all).
 
     ``extra_profiles`` is used only by the demo run to add its fictional
     watchlist; a live or imported scan always evaluates the real set alone."""
     profiles = load_profiles() + list(extra_profiles or [])
     for rec in run.ip_records.values():
-        rec.threats = evaluate_all(rec, vuln_data_present, profiles)
+        if covered_devices is None:
+            covers = vuln_data_present
+        else:
+            dev = (getattr(rec, "mde_device", "") or "").lower()
+            covers = bool(dev) and dev in covered_devices
+        rec.threats = evaluate_all(rec, covers, profiles)
 
 
 def _flag_dangling(hosts) -> None:
@@ -311,12 +324,19 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         run.apex, run.apexes, host_src = _expand(input_url, config)
         run.hosts, all_ips = _resolve_all(host_src)
         _attach_dns(run.hosts)
+        vuln_covered: set | None = None
         if imports:
             run.source_mode = "import"
             azure_map, mde_map, nl_ranges, results = _sources_from_imports(imports)
             software_map = parse_defender_software(imports.get("defender_software", ""))
             vuln_map = parse_defender_vulnerabilities(imports.get("defender_vulns", ""))
             vuln_present = bool((imports.get("defender_vulns") or "").strip())
+            # Per-device coverage: only devices that appear in the CVE export can be
+            # cleared to "patched". Flag a truncated export so the UI stays honest.
+            vuln_covered = set(vuln_map.keys())
+            run.vuln_device_count = len(vuln_covered)
+            run.vuln_truncated = looks_truncated(imports.get("defender_vulns", ""))
+            run.software_truncated = looks_truncated(imports.get("defender_software", ""))
         else:
             run.source_mode = "live" if (tokens.graph or tokens.arm) else "public"
             azure_map, mde_map, nl_ranges, results = _fetch_sources(config, tokens)
@@ -342,7 +362,11 @@ def _real_run(input_url: str, config, tokens: Tokens, imports: dict | None = Non
         _attach_shodan(run.ip_records, run.apexes)
         # Evaluate threats on the full software list — the web-only filter below
         # drops back-end software like PHP that a version-branch check needs.
-        _apply_threats(run, vuln_data_present=vuln_present)
+        # Import mode decides coverage per device; live applies the query result to all.
+        if vuln_covered is not None:
+            _apply_threats(run, covered_devices=vuln_covered)
+        else:
+            _apply_threats(run, vuln_data_present=vuln_present)
         _filter_web_software(run.ip_records)
         _apply_exposure(run, mde_map, software_map, vuln_map)
         _flag_dangling(run.hosts)

@@ -104,26 +104,39 @@ def _result(verdict, evidence, source, profile, confidence="high") -> dict:
     }
 
 
-def _eval_defender_cve(profile, rec, low, vuln_data_present) -> dict:
+def _eval_defender_cve(profile, rec, low, vuln_covers_device) -> dict:
+    # ``vuln_covers_device``: the run's Defender CVE data actually covers THIS
+    # device (live query OK, or — in import mode — the device appears in the CVE
+    # export). A truncated or partial export does not cover every device, so the
+    # caller decides this per host; a clean "patched" is only honest when it does.
     cve = profile.get("cve", "")
     mde_cves = {str(v.get("cve", "")) for v in (getattr(rec, "mde_vulns", None) or [])}
     shodan_cves = set(getattr(rec, "vulns", None) or [])
+    dev = getattr(rec, "mde_device", "") or "the device"
 
     if cve and cve in mde_cves:
-        dev = getattr(rec, "mde_device", "") or "the device"
         return _result("confirmed", f"Defender reports {cve} on {dev}", "defender", profile)
 
     marker = _has_marker(low, profile.get("markers", []))
     if not marker:
         return _result("not_detected", "product not in the detected software", "heuristic", profile, "")
 
-    # Product is present — a candidate. Patched only on recent Defender data.
+    # Product is present — a candidate. Patched only when Defender CVE data covers
+    # this device and does not list the CVE.
     onboarded = bool(getattr(rec, "mde_device", "")) and \
         (getattr(rec, "mde_onboarding", "") or "").lower().startswith("onboard")
-    if cve and vuln_data_present and onboarded and cve not in mde_cves:
+    if cve and vuln_covers_device and onboarded and cve not in mde_cves:
         return _result("patched",
-                       f"Defender vulnerability data is present for {rec.mde_device} and does not list {cve}",
+                       f"Defender vulnerability data for {dev} covers it and does not list {cve}",
                        "defender", profile)
+    if cve and onboarded and not vuln_covers_device:
+        # Onboarded, but this run's Defender CVE data does not cover the device
+        # (e.g. a truncated advanced-hunting export). "Patched" would be unproven,
+        # so stay honest: still to verify.
+        return _result("needs_checking",
+                       f"{dev} is onboarded but this run's Defender CVE data does not cover it — "
+                       f"{cve} cannot be confirmed patched",
+                       "defender", profile, "medium")
     if cve and cve in shodan_cves:
         return _result("needs_checking",
                        f"Shodan lists {cve} — an unconfirmed external signal; verify with Defender",
