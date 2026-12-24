@@ -38,6 +38,11 @@ const custApi = new Function(`var CHECK;${src}\n${ecvSrc}\n return { evalCustomV
 const domSrc = html.slice(html.indexOf("function normDomain"), html.indexOf("function setDomains"));
 const domApi = new Function(`${domSrc} return { normDomain, parseDomainsText, registrableDomain, domainsFromDeviceCsv };`)();
 
+// Trusted-location dismiss filter — pure (no DOM/localStorage). tlocKey + tlocVisible
+// sit contiguously at the head of the panel block.
+const tlocSrc = html.slice(html.indexOf("function tlocKey"), html.indexOf("function tlocDismissedSet"));
+const tlocApi = new Function(`${tlocSrc} return { tlocKey, tlocVisible };`)();
+
 test("aliases: IIS and Internet Information resolve to the same matcher group", () => {
   assert.deepEqual(api.productMatchers("IIS"), api.productMatchers("Internet Information"));
   assert.ok(api.productMatchers("IIS").includes("internet information services"));
@@ -146,4 +151,25 @@ test("domainsFromDeviceCsv: public org domains from column 1, vendor noise exclu
   assert.ok(!got.includes("redhat.com"));
   assert.ok(!got.includes("qgis.org"));
   assert.ok(!got.includes("draw.io"));
+});
+
+test("trusted-location dismiss: reviewed stays hidden, new findings still surface", () => {
+  const all = [
+    { severity: "high", cidr: "1.1.1.1/32", name: "Location1", issue: "public DNS resolver (Cloudflare)" },
+    { severity: "high", cidr: "10.149.126.241/32", name: "CHN-SHANGHAI", issue: "private or reserved address" },
+    { severity: "low", cidr: "157.15.16.0/24", name: "IND-MANESAR", issue: "trusted under 2 names — likely a duplicate" },
+  ];
+  const dis = new Set([tlocApi.tlocKey(all[0])]);  // operator reviewed the Cloudflare one
+  assert.deepEqual(tlocApi.tlocVisible(all, dis).map(f => f.cidr),
+    ["10.149.126.241/32", "157.15.16.0/24"]);
+  // A later scan brings a brand-new range: not dismissed, so it still shows.
+  const next = all.concat([{ severity: "high", cidr: "8.8.8.8/32", name: "New", issue: "public DNS resolver (Google)" }]);
+  const live = tlocApi.tlocVisible(next, dis);
+  assert.ok(live.some(f => f.cidr === "8.8.8.8/32"));
+  assert.ok(!live.some(f => f.cidr === "1.1.1.1/32"));
+  // Same CIDR but a different issue is a different finding — the old key must not hide it.
+  const changed = [{ severity: "high", cidr: "1.1.1.1/32", name: "Location1", issue: "over-broad range" }];
+  assert.equal(tlocApi.tlocVisible(changed, dis).length, 1);
+  // An empty dismissed set hides nothing.
+  assert.equal(tlocApi.tlocVisible(all, new Set()).length, 3);
 });
