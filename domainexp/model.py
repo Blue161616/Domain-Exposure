@@ -154,6 +154,12 @@ class Run:
     status: str = "running"  # running | done | error
     error: str = ""
     demo_profiles: list = field(default_factory=list)  # demo-only extra exploit meta
+    # Import-mode export completeness. Advanced hunting caps CSV exports at 100,000
+    # rows; a verdict read from a truncated or partial export is unsound, so the UI
+    # warns and per-host verdicts fall back to "to verify" rather than "patched".
+    vuln_truncated: bool = False
+    software_truncated: bool = False
+    vuln_device_count: int = 0  # devices the imported Defender CVE export covers
 
     def summary(self) -> dict:
         counts: dict[str, int] = {b.value: 0 for b in Bucket}
@@ -184,4 +190,7 @@ class Run:
             "sources": [s.to_dict() for s in self.sources],
             "summary": self.summary(),
             "demo_profiles": self.demo_profiles,
+            "vuln_truncated": self.vuln_truncated,
+            "software_truncated": self.software_truncated,
+            "vuln_device_count": self.vuln_device_count,
         }

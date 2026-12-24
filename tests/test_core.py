@@ -406,3 +406,44 @@ def test_surface_owned_skips_non_facing_defender_ips():
     assert _surface_owned("198.51.100.9", azure_map, mde_map) is True
     assert _surface_owned("10.0.0.5", azure_map, mde_map) is False
     assert _surface_owned("203.0.113.1", azure_map, mde_map) is False  # unknown IP
+
+
+def test_import_cve_coverage_is_per_device_not_global():
+    """A truncated CVE export covers only the devices in it. An onboarded host that
+    is absent from the export must stay 'to verify', never 'patched' — even though
+    another host in the same run is covered and cleared. This is the fix for a
+    partial/100k-capped export silently clearing hosts it never saw."""
+    from domainexp.model import IpRecord, Run
+    from domainexp.pipeline import _apply_threats
+    from domainexp.threats import load_profiles
+
+    iis_id = next(p["id"] for p in load_profiles() if p.get("cve") == "CVE-2026-105519")
+
+    def _rec(ip, device):
+        r = IpRecord(ip=ip)
+        r.mde_device = device
+        r.mde_onboarding = "Onboarded"
+        r.mde_software = ["Microsoft IIS 10.0.20348"]
+        return r
+
+    covered = _rec("20.0.0.1", "WEB-IN")    # appears in the CVE export
+    missing = _rec("20.0.0.2", "WEB-OUT")   # onboarded, but not in the export
+    run = Run(id="r", input_url="mine.example", source_mode="import")
+    run.ip_records = {"20.0.0.1": covered, "20.0.0.2": missing}
+
+    _apply_threats(run, covered_devices={"web-in"})  # only WEB-IN is covered
+
+    assert covered.threats[iis_id]["verdict"] == "patched"
+    assert missing.threats[iis_id]["verdict"] == "needs_checking"
+    assert missing.threats[iis_id]["verdict"] != "patched"
+
+
+def test_looks_truncated_matches_the_default_cap():
+    """At the real advanced-hunting cap the export reads as truncated; a short one
+    does not — the signal the import path records on the run for the UI warning."""
+    from domainexp.imports import AH_EXPORT_CAP, looks_truncated
+
+    header = "DeviceName,CveId\n"
+    at_cap = header + ("dev,CVE-2026-0001\n" * (AH_EXPORT_CAP - 1))
+    assert looks_truncated(at_cap) is True
+    assert looks_truncated(header + "dev,CVE-2026-0001\n") is False

@@ -103,6 +103,19 @@ def test_parse_defender_vulnerabilities_empty_when_blank():
     assert parse_defender_vulnerabilities("   ") == {}
 
 
+def test_looks_truncated_flags_export_at_the_cap():
+    """An export at (or above) the advanced-hunting row cap is almost certainly
+    cut off — the signal the UI uses to warn and refuse a 'patched' verdict."""
+    from domainexp.imports import looks_truncated
+
+    text = "DeviceName,CveId\n" + "dev,CVE-2026-0001\n" * 9  # 10 lines
+    assert looks_truncated(text, cap=100) is False   # well under the cap
+    assert looks_truncated(text, cap=10) is True      # exactly at the cap → truncated
+    assert looks_truncated(text, cap=9) is True        # over the cap
+    assert looks_truncated("", cap=10) is False        # no export is not a truncation
+    assert looks_truncated("   ", cap=10) is False
+
+
 def test_vulns_attach_to_monitored_ip_by_device_name():
     mde_map = {"20.50.1.10": {"device": "EDGE01", "onboarding": "Onboarded"}}
     vuln_map = {"edge01": [{"cve": "CVE-2026-105519", "software": "IIS",
