@@ -1355,6 +1355,14 @@ async function loadLiveSources() {
 //    no hostname. Columns answer who runs the server and who runs the DNS. ─────
 const WEB_PORTS = new Set([80, 443, 8080, 8443, 8000, 8008, 8888, 4443, 3000, 5000, 8081, 8082, 9443, 9000]);
 function hasWebPort(a) { return a.ips.some(r => (r.ports || []).some(p => WEB_PORTS.has(p))); }
+function hasAnyPort(a) { return a.ips.some(r => (r.ports || []).length); }
+// Web-services view: a host earns a row only when it serves web. Keep it when any
+// of its IPs exposes a web port (the set above), or when it is a name that
+// resolved but no port was seen at all — unknown, not proven non-web, so it may
+// still be a web property. Everything whose only open ports are non-web (RDP,
+// SSH, databases, …) is left to the operator's dedicated port tool, and a bare IP
+// with no web port is dropped, owned or not.
+function isWebFacing(a) { return hasWebPort(a) || (!!a.host && !hasAnyPort(a)); }
 
 function buildAssets() {
   const used = new Set(), assets = [];
@@ -1367,12 +1375,11 @@ function buildAssets() {
   Object.values(RUN.ip_records).forEach(r => {
     if (!used.has(r.ip)) assets.push({ host: "", via: "", dns: "", ips: [r] });  // owned, no hostname
   });
-  // A hostname is a web property even if Shodan saw no ports (unknown, not absent).
-  // A bare IP keeps its row when it has a web port OR it is one of ours (an owned
-  // Azure/Defender address belongs in the picture even with SSH-only or no port —
-  // the operator still has to account for it). Only an unowned bare IP with no web
-  // port is dropped. Then merge names that share an address into one host.
-  return mergeHosts(assets.filter(a => a.host || hasWebPort(a) || isOwnedAsset(a)));
+  // Keep only web-facing hosts (isWebFacing), then merge names that share an
+  // address into one row. Non-web boxes — RDP-only, SSH-only, database-only — and
+  // bare IPs with no web port drop out, owned or not; the operator triages those
+  // ports in a dedicated tool.
+  return mergeHosts(assets.filter(isWebFacing));
 }
 function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
 
@@ -1776,12 +1783,6 @@ function isM365(a) { return a.ips.some(r => r.saas_service); }
 // ── Host merge + owner grouping + per-host risk, for the row overview (pure) ──
 // Names that share an IP address are one host shown under several names, so
 // collapse them into a single row (keeping every name and every address).
-// An owned public IP is exposure to account for even with no hostname and no web
-// port — an Azure resource, a Defender internet-facing device, or an address in a
-// trusted named location. buildAssets keeps these rather than dropping them.
-function isOwnedAsset(a) {
-  return (a.ips || []).some(r => r.owned || r.monitored || r.ownership === "ours" || r.named_location);
-}
 function mergeHosts(assets) {
   const parent = assets.map((_, i) => i);
   const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
