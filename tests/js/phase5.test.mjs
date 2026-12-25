@@ -215,24 +215,25 @@ test("heroSubLabel: strips the apex, apex itself is @, foreign names shown whole
   assert.equal(heroApi.heroSubLabel("", "blue16.nl"), "");
 });
 
-test("heroRows: named hosts only, bucket + exploit mapping, worst-first, capped", () => {
+test("heroRows: named + any exploited host (nameless drawn '(no name)'), worst-first, capped", () => {
   const a = (host, group, ip, exploit) => ({ host, ips: [{ ip }], _g: group, _x: exploit });
   const assets = [
     a("shop.blue16.nl", "partner", "203.0.113.5", false),
-    a("www.blue16.nl", "internal", "20.50.1.10", true),   // owned + exploited → first
+    a("www.blue16.nl", "internal", "20.50.1.10", true),         // owned + exploited → first
+    { ips: [{ ip: "45.11.20.99" }], _g: "unknown", _x: true },  // nameless BUT exploited → kept
     a("vpn.blue16.nl", "internal", "192.0.2.10", false),
-    { ips: [{ ip: "45.11.20.7" }], _g: "unknown", _x: false },  // no host → dropped
+    { ips: [{ ip: "45.11.20.7" }], _g: "unknown", _x: false },  // nameless + clean → dropped
     a("legacy.blue16.nl", "unknown", "45.11.20.8", false),
   ];
-  const rows = heroApi.heroRows(assets, "blue16.nl", {
-    group: x => x._g, exploit: x => x._x, env: () => "Azure",
-  });
-  assert.deepEqual(rows.map(r => r.sub), ["www", "vpn", "shop", "legacy"]);  // nameless dropped, exploited first
+  const rows = heroApi.heroRows(assets, "blue16.nl", { group: x => x._g, exploit: x => x._x, env: () => "Azure" });
+  // Exploited first (owned before unknown among them); the nameless exploited host
+  // is surfaced as "(no name)"; the nameless clean IP is dropped.
+  assert.deepEqual(rows.map(r => r.sub), ["www", "(no name)", "vpn", "shop", "legacy"]);
   assert.equal(rows[0].own, "owned");
-  assert.equal(rows[0].exploit, true);
+  assert.equal(rows[1].sub, "(no name)");
+  assert.equal(rows[1].exploit, true);
+  assert.ok(!rows.some(r => r.ip === "45.11.20.7"));  // nameless + not exploited is not drawn
   assert.equal(rows.find(r => r.sub === "shop").own, "hosted");
-  assert.equal(rows.find(r => r.sub === "legacy").own, "unknown");
-  // cap limits the rows drawn
   assert.equal(heroApi.heroRows(assets, "blue16.nl", { group: x => x._g, exploit: x => x._x, env: () => "" }, 2).length, 2);
 });
 

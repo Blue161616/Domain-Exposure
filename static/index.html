@@ -757,7 +757,8 @@
     <label class="note" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="cve-affected" onchange="if(RUN)renderTable()"> only affected</label>
     <span id="cve-status" class="note"></span>
     <span id="threat-info" class="note"></span>
-  </div></div>
+  </div>
+    <div id="xdiagram"></div></div>
   <div id="mapwrap" class="hidden">
     <div class="maphdr">Where the IPs resolve <span class="note">— geolocated via ip-api.com (external lookup); approximate</span></div>
     <div id="map"></div>
@@ -1322,16 +1323,19 @@ function renderOverview(assets) {
             <span class="ciso-go">${on ? "Clear" : "View →"}</span></li>`;
         }).join("")}</ol></div>`
     : `<div class="ciso ciso-clear">No open actions — nothing is confirmed affected or without confirmed coverage.</div>`;
+  const apex = (RUN.apexes && RUN.apexes[0]) || RUN.apex || "";
   el.innerHTML = `<div class="ovw">
     <div class="ovw-head"><h2>${esc(headline)}</h2><p>${esc(affLine)}${esc(chkLine)}</p></div>
     ${coverageBanner()}
     ${trustedLocationsNote()}
     ${summaryHtml}
-    ${heroFromRun(assets, (RUN.apexes && RUN.apexes[0]) || RUN.apex || "")}</div>`;
-  // The exploit cards live in their own "Exploits" view (filled here so they track
-  // the same counts as the overview).
+    ${heroFromRun(assets, apex)}</div>`;
+  // The exploit cards and the exploit-path diagram live in the "Exploits" view
+  // (filled here so they track the same counts as the overview).
   const xc = document.getElementById("xcards");
   if (xc) xc.innerHTML = `<div class="xcards">${cards}</div>`;
+  const xd = document.getElementById("xdiagram");
+  if (xd) xd.innerHTML = heroFromExploits(assets, apex);
 }
 // Clicking a CISO summary row filters the host table to exactly that action's
 // hosts (across all owner tabs). Click the same row again to clear.
@@ -2556,9 +2560,11 @@ const HERO_OWN = { internal: "owned", partner: "hosted", unknown: "unknown" };
 // testable without the page's globals. Worst-first: exploited, then owned, etc.
 function heroRows(assets, apex, fns, cap) {
   const f = fns || {}, grp = f.group || (() => "unknown"), exp = f.exploit || (() => false), env = f.env || (() => "");
-  const rows = (assets || []).filter(a => a && a.host).map(a => {
+  // Named hosts, plus any exploited host even with no DNS name — an exploited bare
+  // IP is exactly what the picture must not hide, so it is drawn as "(no name)".
+  const rows = (assets || []).filter(a => a && (a.host || exp(a))).map(a => {
     const own = HERO_OWN[grp(a)] || "unknown";
-    return { host: a.host, sub: heroSubLabel(a.host, apex),
+    return { host: a.host || "", sub: a.host ? heroSubLabel(a.host, apex) : "(no name)",
       ip: (a.ips && a.ips[0] && a.ips[0].ip) || "", env: env(a) || "unknown",
       own, exploit: !!exp(a) };
   });
@@ -2586,8 +2592,8 @@ function heroFromRun(assets, apex) {
   const domTop = parts[0] || apex || "your domain";
   const domBot = parts.length > 1 ? "." + parts.slice(1).join(".") : "";
   const totalNamed = (assets || []).filter(a => a && a.host).length;
-  const more = totalNamed > rows.length
-    ? `<div class="lh-hint">Showing ${rows.length} of ${totalNamed} named hosts — the full inventory is in <b>List</b>.</div>` : "";
+  const more = totalNamed > rows.filter(r => r.host).length
+    ? `<div class="lh-hint">Showing the top ${rows.length} hosts — the full inventory is in <b>List</b>.</div>` : "";
   return `<div class="lh lh-live">
     <div class="lh-title">Where your names live</div>
     <div class="lh-sub">Each name you own, the IP it resolves to and who runs that address — red marks a host on a tracked exploit's path.</div>
@@ -2598,6 +2604,36 @@ function heroFromRun(assets, apex) {
       <span><i style="background:#d29922"></i><b>Unknown</b> — owner to confirm</span>
       <span><i style="background:#f85149"></i><b>Exploitable</b> — fix first</span>
     </div>
+    ${more}</div>`;
+}
+// The exploit a host is confirmed to run — the first tracked profile that matches,
+// for the diagram's red label. Falls back to a generic phrase.
+function heroExploitLabel(a) {
+  for (const p of THREATS) if (checkAssetProfile(a, p.id).state === "confirmed") return p.name || p.cve || "known exploit";
+  return "known exploit";
+}
+// The Exploits-view diagram: only the hosts a tracked exploit confirms, every one
+// drawn as a red attack path with the exploit named. Empty string when nothing is
+// confirmed affected (the cards above already say so — no diagram is honest here).
+function heroFromExploits(assets, apex) {
+  const affected = (assets || []).filter(a => a && assetExploitState(a, THREATS) === "confirmed");
+  if (!affected.length) return "";
+  const flows = affected.slice(0, 5).map(a => ({
+    sub: a.host ? _heroTrim(heroSubLabel(a.host, apex), 16) : "(no name)",
+    ip: (a.ips && a.ips[0] && a.ips[0].ip) || "",
+    env: _heroTrim(hostedAt((a.ips && a.ips[0]) || {}) || "unknown", 30),
+    own: HERO_OWN[hostOwnerGroup(a)] || "unknown",
+    risk: _heroTrim(`${heroExploitLabel(a)} — fix first`, 34),
+  }));
+  const parts = String(apex || "").split(".");
+  const domTop = parts[0] || apex || "your domain";
+  const domBot = parts.length > 1 ? "." + parts.slice(1).join(".") : "";
+  const more = affected.length > flows.length
+    ? `<div class="lh-hint">Showing ${flows.length} of ${affected.length} affected hosts — the rest are in <b>List</b>.</div>` : "";
+  return `<div class="lh lh-live">
+    <div class="lh-title">On a tracked exploit's path</div>
+    <div class="lh-sub">Hosts confirmed running a version a tracked exploit hits — close these attack paths first.</div>
+    ${_heroSvg(flows, domTop, domBot, "Hosts confirmed affected by a tracked exploit, drawn as red attack paths from your domain to each host.")}
     ${more}</div>`;
 }
 function landingHero() {
