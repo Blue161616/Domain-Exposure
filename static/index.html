@@ -37,7 +37,7 @@
   header { display: flex; align-items: center; gap: 16px; padding: 18px 28px;
     border-bottom: 1px solid var(--border);
     background: linear-gradient(180deg, rgba(20,28,46,.6), rgba(13,18,30,.2)); }
-  header .brand { display: flex; align-items: center; gap: 14px; }
+  header .brand { display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
   header .logo { width: 46px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
   header .logo svg { width: 46px; height: auto; }
   header .brandmark { font: 600 11px/1 "IBM Plex Sans", system-ui, sans-serif; letter-spacing: .14em;
@@ -50,6 +50,7 @@
   .auth { font-size: 12px; color: var(--muted); max-width: 440px; }
   main { padding: 24px; max-width: 1200px; margin: 0 auto; }
   .scanbar { display: flex; gap: 8px; align-items: center; }
+  header .scanbar { flex: 0 0 auto; }
   .scanbar select { width: 250px; background: var(--panel); border: 1px solid var(--border);
     color: var(--text); padding: 10px 14px; border-radius: 9px; font-size: 14px; cursor: pointer; }
   button { background: var(--accent); color: #fff; border: 0; padding: 9px 15px;
@@ -214,6 +215,10 @@
   .act-sec-h h3 .c { margin-left: 7px; color: var(--muted); font-weight: 600; }
   .act-none { color: var(--muted); font-size: 12px; padding: 10px 2px; }
   .sources { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 18px; font-size: 12px; }
+  /* In the header the source chips sit between the title and the scan bar:
+     vertically centred (no block margin), shrinkable, and gone when empty. */
+  header #sources { margin: 0; min-width: 0; }
+  header #sources:empty { display: none; }
   .src { background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; white-space: nowrap; flex: 0 0 auto; }
   .src .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
   .d-ok { background: var(--b-om); } .d-na { background: var(--b-ou); } .d-err { background: var(--b-un); }
@@ -530,6 +535,7 @@
       <div class="sub" id="subtitle">Map your external footprint to what you own and watch.</div>
     </div>
   </div>
+  <div class="sources" id="sources"></div>
   <div class="spacer"></div>
   <div class="scanbar">
     <select id="url" title="Pick a domain discovered from your tenant">
@@ -685,7 +691,6 @@
   </div><!-- /setup -->
 
   <div class="tiles" id="tiles"></div>
-  <div class="sources" id="sources"></div>
   <div id="filterbar" class="hidden">
     <div class="searchwrap">
       <svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
