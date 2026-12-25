@@ -16,7 +16,7 @@ const html = readFileSync(join(here, "..", "..", "static", "index.html"), "utf8"
 
 // Slice the contiguous block of pure functions (PRODUCT_ALIASES … checkAsset).
 const start = html.indexOf("const PRODUCT_ALIASES");
-const end = html.indexOf("function toggleCve");
+const end = html.indexOf("function runCheck");
 assert.ok(start > 0 && end > start, "could not locate the check functions in index.html");
 const src = html.slice(start, end);
 

@@ -268,6 +268,35 @@
   .pv { display: inline-flex; vertical-align: -3px; margin-right: 7px; }
   .pv svg { width: 16px; height: 16px; }
   .hidden { display: none; }
+  /* Left-rail workspace: Overview / Exploits / List views over one scanned run. */
+  #shell { display: flex; gap: 20px; align-items: flex-start; }
+  #rail { flex: 0 0 auto; width: 168px; position: sticky; top: 16px; display: flex; flex-direction: column; gap: 4px; }
+  #content { flex: 1 1 auto; min-width: 0; }
+  .railbtn, .railtoggle { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    background: transparent; border: 1px solid transparent; border-radius: 8px; color: var(--muted);
+    padding: 9px 11px; font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
+  .railbtn svg, .railtoggle svg { width: 18px; height: 18px; flex: 0 0 auto; }
+  .railbtn:hover { background: var(--panel); color: var(--text); }
+  .railbtn.on { background: rgba(88,166,255,.12); color: var(--accent); border-color: rgba(88,166,255,.35); font-weight: 600; }
+  .railtoggle { color: var(--dim); margin-bottom: 4px; }
+  .railtoggle:hover { color: var(--text); }
+  #rail.collapsed { width: auto; }
+  #rail.collapsed .railbtn span { display: none; }
+  #rail.collapsed .railbtn, #rail.collapsed .railtoggle { justify-content: center; padding: 9px; }
+  .view-h { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+  .vb { display: none; }
+  #shell.view-overview .v-overview,
+  #shell.view-exploits .v-exploits,
+  #shell.view-list .v-list { display: block; }
+  #shell.no-run #rail { display: none; }
+  #shell.no-run .vb { display: none; }
+  #shell.no-run .r-landing { display: block; }
+  @media (max-width: 860px) {
+    #shell { flex-direction: column; }
+    #rail { flex-direction: row; flex-wrap: wrap; width: auto; position: static; }
+    #rail .railbtn { width: auto; }
+    #rail.collapsed .railbtn span { display: inline; }
+  }
   .progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 50; overflow: hidden; }
   .progress .bar { height: 100%; width: 40%; background: var(--accent); border-radius: 0 3px 3px 0;
     animation: dxslide 1.1s ease-in-out infinite; }
@@ -690,16 +719,27 @@
 
   </div><!-- /setup -->
 
-  <div class="tiles" id="tiles"></div>
-  <div id="filterbar" class="hidden">
+  <div id="shell" class="no-run">
+    <nav id="rail" aria-label="Views">
+      <button type="button" class="railtoggle" onclick="toggleRail()" title="Collapse menu" aria-label="Collapse menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <button type="button" class="railbtn" data-view="overview" onclick="setView('overview')" title="Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 9.5V20h14V9.5"/></svg><span>Overview</span></button>
+      <button type="button" class="railbtn" data-view="exploits" onclick="setView('exploits')" title="Exploits"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span>Exploits</span></button>
+      <button type="button" class="railbtn" data-view="list" onclick="setView('list')" title="List"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>List</span></button>
+    </nav>
+    <div id="content">
+      <div class="vb v-overview"><div class="tiles" id="tiles"></div></div>
+  <div class="vb v-list"><div id="filterbar" class="hidden">
     <div class="searchwrap">
       <svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
       <input id="search" placeholder="Search host, IP, software, version, port, owner…" autocomplete="off" spellcheck="false" />
     </div>
-    <a class="lnk" onclick="toggleCve()">CVE / version check</a>
+    <a class="lnk" onclick="setView('exploits')">CVE / version check</a>
     <span id="filterstatus" class="note"></span>
-  </div>
-  <div id="cvebar" class="hidden">
+  </div></div>
+  <div class="vb v-exploits">
+    <div class="view-h">Tracked web exploits <span class="muted">— one row per profile; click a card to see the hosts it hits</span></div>
+    <div id="xcards"></div>
+    <div id="cvebar">
     <select id="threat-pick" onchange="onThreatPick()" title="A verified threat profile, or a custom product/version check">
       <option value="">Custom check…</option>
     </select>
@@ -715,13 +755,15 @@
     <label class="note" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="cve-affected" onchange="if(RUN)renderTable()"> only affected</label>
     <span id="cve-status" class="note"></span>
     <span id="threat-info" class="note"></span>
-  </div>
+  </div></div>
   <div id="mapwrap" class="hidden">
     <div class="maphdr">Where the IPs resolve <span class="note">— geolocated via ip-api.com (external lookup); approximate</span></div>
     <div id="map"></div>
     <div class="maplegend" id="maplegend"></div>
   </div>
-  <div id="result"><div class="empty">Load exports (or sign in), enter a URL, and scan. Or try <code>demo</code>.</div></div>
+  <div class="vb v-list r-landing"><div id="result"><div class="empty">Load exports (or sign in), enter a URL, and scan. Or try <code>demo</code>.</div></div></div>
+    </div><!-- /content -->
+  </div><!-- /shell -->
 </main>
 <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
@@ -1083,6 +1125,7 @@ async function scan(url) {
     document.getElementById("setup").classList.add("hidden");
     document.getElementById("toggle-setup").classList.remove("hidden");
     applyCustomThreats();  // evaluate any saved custom CVE profiles over this run
+    VIEW = "overview";     // a fresh scan lands on the overview
     render();
   } catch (e) {
     document.getElementById("result").innerHTML = `<div class="empty">Request failed: ${e}</div>`;
@@ -1095,6 +1138,41 @@ async function scan(url) {
 // roughly how old the exported files were. modeSubtitle (Phase-5 pure block,
 // unit-tested) does the composing; this just feeds it the live globals.
 function subtitleText() { return modeSubtitle(RUN, IMPORT_AGE, agoLabel); }
+// ── Left-rail views: Overview / Exploits / List over one scanned run. Switching
+//    is show/hide only — no rescan — since all three read the same RUN. ─────────
+let VIEW = "overview";
+let RAIL_COLLAPSED = false;
+try { RAIL_COLLAPSED = localStorage.getItem("dx_rail_collapsed") === "1"; } catch (e) {}
+function setView(v) {
+  if (v) VIEW = v;
+  const shell = document.getElementById("shell");
+  if (!shell) return;
+  shell.classList.remove("view-overview", "view-exploits", "view-list");
+  shell.classList.add("view-" + VIEW);
+  document.querySelectorAll("#rail .railbtn").forEach(b => {
+    const on = b.dataset.view === VIEW;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-current", on ? "page" : "false");
+  });
+}
+function applyRailState() {
+  const rail = document.getElementById("rail");
+  if (rail) rail.classList.toggle("collapsed", RAIL_COLLAPSED);
+}
+function toggleRail() {
+  RAIL_COLLAPSED = !RAIL_COLLAPSED;
+  try { localStorage.setItem("dx_rail_collapsed", RAIL_COLLAPSED ? "1" : "0"); } catch (e) {}
+  applyRailState();
+}
+// Before a scan the rail is hidden and only the landing shows; after one, the rail
+// appears and the active view is restored.
+function applyRunLayout() {
+  const shell = document.getElementById("shell");
+  if (!shell) return;
+  shell.classList.toggle("no-run", !RUN);
+  applyRailState();
+  if (RUN) setView(VIEW);
+}
 function render() {
   document.getElementById("filterbar").classList.remove("hidden");
   document.getElementById("subtitle").textContent = subtitleText();
@@ -1107,6 +1185,7 @@ function render() {
   document.getElementById("sources").innerHTML = RUN.sources.map(sourceChip).join("");
   renderTable();
   drawMap();
+  applyRunLayout();
 }
 // Honest coverage note (import mode): a Defender CSV export truncated at the
 // 100,000-row advanced-hunting cap cannot clear hosts to "patched", so warn and
@@ -1245,8 +1324,11 @@ function renderOverview(assets) {
     <div class="ovw-head"><h2>${esc(headline)}</h2><p>${esc(affLine)}${esc(chkLine)}</p></div>
     ${coverageBanner()}
     ${trustedLocationsNote()}
-    ${summaryHtml}
-    <div class="xcards">${cards}</div></div>`;
+    ${summaryHtml}</div>`;
+  // The exploit cards live in their own "Exploits" view (filled here so they track
+  // the same counts as the overview).
+  const xc = document.getElementById("xcards");
+  if (xc) xc.innerHTML = `<div class="xcards">${cards}</div>`;
 }
 // Clicking a CISO summary row filters the host table to exactly that action's
 // hosts (across all owner tabs). Click the same row again to clear.
@@ -1260,6 +1342,7 @@ function filterAction(i) {
     INVF = { own: "", type: "", mde: "", threat: "", cve: false, sw: false, saas: "" };
     THREATFILTER = null; FILTER = null; SEARCH = "";
     if (TAB === "unresolved") TAB = "all";
+    VIEW = "list";  // jump to the host list, filtered to this action's hosts
   }
   render();
 }
@@ -1270,6 +1353,7 @@ function filterExploit(id) {
   INVF = { own: "", type: "", mde: "", threat: next, cve: false, sw: false, saas: "" };
   THREATFILTER = null; FILTER = null; ACTION_FILTER = null;
   if (TAB === "unresolved") TAB = "all";
+  VIEW = "list";  // a card click shows the hosts it hits, in the list
   render();
 }
 let SHOW_SOURCES = false;
@@ -1888,7 +1972,6 @@ function overviewStats(assets, actions, profiles) {
   return { hosts: assets.length, needAction, confirmedAffected, toVerify, notAssessed, noConfirmedCoverage };
 }
 // ==== end Phase 5 pure ====
-function toggleCve() { document.getElementById("cvebar").classList.toggle("hidden"); }
 function runCheck() {
   const prod = document.getElementById("cve-prod").value.trim();
   const fixed = document.getElementById("cve-fixed").value.trim();
@@ -2523,7 +2606,7 @@ function renderLanding() {
     ? '<div class="empty">Load the exports above, then scan — or press <b>Demo</b> to try it with sample data.</div>'
     : landingHero();
 }
-updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth(); renderLanding(); renderDomainsMini();
+updateScanEnabled(); loadSnippets(); loadThreats(); refreshAuth(); renderLanding(); renderDomainsMini(); applyRunLayout();
 </script>
 </body>
 </html>
