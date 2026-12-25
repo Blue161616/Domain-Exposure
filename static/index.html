@@ -1482,6 +1482,10 @@ function assetKey(a) { return a.host || (a.ips[0] ? a.ips[0].ip : ""); }
 function hostedAt(rec) {
   if (rec.saas_service) return rec.saas_service === "Microsoft 365" ? "Microsoft 365" : "Microsoft 365 · " + rec.saas_service;
   if (rec.azure_resource_id || /azure|microsoft/i.test(rec.asn_provider || "")) return "Microsoft Azure";
+  // An IP inside an Entra trusted named location is your own perimeter (the
+  // classifier counts it as owned), so it lives on-premises, not "unknown" — this
+  // ranks above the transit ISP, which is only where the office connects out.
+  if (rec.named_location) return "On-premises";
   if (rec.asn_provider) return rec.asn_provider;
   if (rec.geo_org) return rec.geo_org;
   return "unknown";
@@ -2564,6 +2568,13 @@ function heroHostName(a, apex) {
   return dev || "(no name)";
 }
 const HERO_OWN = { internal: "owned", partner: "hosted", unknown: "unknown" };
+const HERO_OWNW = { owned: "Owned", hosted: "Partner", unknown: "Unknown owner" };
+// Compose the "where it lives · who owns it" label from the hosting text and the
+// owner bucket, so both live diagrams fill the whole column header the same way.
+function heroEnvLabel(env, own) {
+  const e = String(env == null || env === "" ? "unknown" : env);
+  return HERO_OWNW[own] ? `${e} · ${HERO_OWNW[own]}` : e;
+}
 // Pure: pick the hosts to draw and map each to a flow row. Classifiers are injected
 // (group → owner group, exploit → bool, env → where-it-lives label) so this is
 // testable without the page's globals. Worst-first: exploited, then owned, etc.
@@ -2591,10 +2602,9 @@ function heroFromRun(assets, apex) {
     env: a => hostedAt((a.ips && a.ips[0]) || {}),
   });
   if (!rows.length) return "";
-  const OWNW = { owned: "Owned", hosted: "Partner", unknown: "Unknown owner" };
   const flows = rows.map(r => ({
     sub: _heroTrim(r.sub, 16), ip: r.ip,
-    env: _heroTrim(`${r.env}${OWNW[r.own] ? " · " + OWNW[r.own] : ""}`, 30),
+    env: _heroTrim(heroEnvLabel(r.env, r.own), 30),
     own: r.own, risk: r.exploit ? "known exploit — fix first" : "",
   }));
   const parts = String(apex || "").split(".");
@@ -2627,13 +2637,16 @@ function heroExploitLabel(a) {
 function heroFromExploits(assets, apex) {
   const affected = (assets || []).filter(a => a && assetExploitState(a, THREATS) === "confirmed");
   if (!affected.length) return "";
-  const flows = affected.slice(0, 5).map(a => ({
-    sub: _heroTrim(heroHostName(a, apex), 16),
-    ip: (a.ips && a.ips[0] && a.ips[0].ip) || "",
-    env: _heroTrim(hostedAt((a.ips && a.ips[0]) || {}) || "unknown", 30),
-    own: HERO_OWN[hostOwnerGroup(a)] || "unknown",
-    risk: _heroTrim(`${heroExploitLabel(a)} — fix first`, 34),
-  }));
+  const flows = affected.slice(0, 5).map(a => {
+    const own = HERO_OWN[hostOwnerGroup(a)] || "unknown";
+    return {
+      sub: _heroTrim(heroHostName(a, apex), 16),
+      ip: (a.ips && a.ips[0] && a.ips[0].ip) || "",
+      env: _heroTrim(heroEnvLabel(hostedAt((a.ips && a.ips[0]) || {}), own), 30),
+      own,
+      risk: _heroTrim(`${heroExploitLabel(a)} — fix first`, 34),
+    };
+  });
   const parts = String(apex || "").split(".");
   const domTop = parts[0] || apex || "your domain";
   const domBot = parts.length > 1 ? "." + parts.slice(1).join(".") : "";

@@ -40,7 +40,11 @@ const unrApi = new Function(`${unrSrc} return { unresolvedRisky };`)();
 
 // The live Overview diagram's pure data mapper (classifiers injected).
 const heroSrc = html.slice(html.indexOf("function heroSubLabel"), html.indexOf("function heroFromRun"));
-const heroApi = new Function(`${heroSrc} return { heroSubLabel, heroHostName, heroRows };`)();
+const heroApi = new Function(`${heroSrc} return { heroSubLabel, heroHostName, heroRows, heroEnvLabel };`)();
+
+// "Where it lives" resolver (SaaS → Azure → named location → ASN → geo → unknown).
+const hostedSrc = html.slice(html.indexOf("function hostedAt"), html.indexOf("function shodanHostLine"));
+const hostedApi = new Function(`${hostedSrc} return { hostedAt };`)();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
 // a plain esc() stub (the real esc lives further down the page).
@@ -223,6 +227,24 @@ test("heroHostName: subdomain, else Defender device name, else '(no name)'", () 
   assert.equal(heroApi.heroHostName({ ips: [{ ip: "1.1.1.1" }, { ip: "2.2.2.2", mde_device: "DC01" }] }, "blue16.nl"), "DC01");
   // Truly nameless (no host, no device) → the honest placeholder.
   assert.equal(heroApi.heroHostName({ ips: [{ ip: "45.11.20.7" }] }, "blue16.nl"), "(no name)");
+});
+
+test("hostedAt: an Entra named-location IP lives on-premises, not 'unknown'", () => {
+  // In a trusted named location → your own perimeter, ranked above the transit ISP.
+  assert.equal(hostedApi.hostedAt({ named_location: "HQ Amsterdam" }), "On-premises");
+  assert.equal(hostedApi.hostedAt({ named_location: "HQ Amsterdam", asn_provider: "KPN" }), "On-premises");
+  // Azure stays more specific than the perimeter label.
+  assert.equal(hostedApi.hostedAt({ azure_resource_id: "/sub/x", named_location: "HQ" }), "Microsoft Azure");
+  // No owned/trusted signal and no hoster → honest unknown.
+  assert.equal(hostedApi.hostedAt({ asn_provider: "KPN" }), "KPN");
+  assert.equal(hostedApi.hostedAt({}), "unknown");
+});
+
+test("heroEnvLabel: fills the whole 'where it lives · who owns it' column", () => {
+  assert.equal(heroApi.heroEnvLabel("On-premises", "owned"), "On-premises · Owned");
+  assert.equal(heroApi.heroEnvLabel("Microsoft Azure", "hosted"), "Microsoft Azure · Partner");
+  assert.equal(heroApi.heroEnvLabel("", "unknown"), "unknown · Unknown owner");
+  assert.equal(heroApi.heroEnvLabel("Cloudflare", "nope"), "Cloudflare");  // unknown bucket key → where-it-lives only
 });
 
 test("heroRows: named + any exploited host (nameless uses device name), worst-first, capped", () => {
