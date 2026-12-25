@@ -40,7 +40,7 @@ const unrApi = new Function(`${unrSrc} return { unresolvedRisky };`)();
 
 // The live Overview diagram's pure data mapper (classifiers injected).
 const heroSrc = html.slice(html.indexOf("function heroSubLabel"), html.indexOf("function heroFromRun"));
-const heroApi = new Function(`${heroSrc} return { heroSubLabel, heroRows };`)();
+const heroApi = new Function(`${heroSrc} return { heroSubLabel, heroHostName, heroRows };`)();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
 // a plain esc() stub (the real esc lives further down the page).
@@ -215,22 +215,32 @@ test("heroSubLabel: strips the apex, apex itself is @, foreign names shown whole
   assert.equal(heroApi.heroSubLabel("", "blue16.nl"), "");
 });
 
-test("heroRows: named + any exploited host (nameless drawn '(no name)'), worst-first, capped", () => {
+test("heroHostName: subdomain, else Defender device name, else '(no name)'", () => {
+  assert.equal(heroApi.heroHostName({ host: "www.blue16.nl" }, "blue16.nl"), "www");
+  // No DNS name but Defender knows the box → show the device name, not "(no name)".
+  assert.equal(heroApi.heroHostName({ ips: [{ ip: "45.11.20.99", mde_device: "SRV-LEGACY01" }] }, "blue16.nl"), "SRV-LEGACY01");
+  // First populated device name across the IPs wins.
+  assert.equal(heroApi.heroHostName({ ips: [{ ip: "1.1.1.1" }, { ip: "2.2.2.2", mde_device: "DC01" }] }, "blue16.nl"), "DC01");
+  // Truly nameless (no host, no device) → the honest placeholder.
+  assert.equal(heroApi.heroHostName({ ips: [{ ip: "45.11.20.7" }] }, "blue16.nl"), "(no name)");
+});
+
+test("heroRows: named + any exploited host (nameless uses device name), worst-first, capped", () => {
   const a = (host, group, ip, exploit) => ({ host, ips: [{ ip }], _g: group, _x: exploit });
   const assets = [
     a("shop.blue16.nl", "partner", "203.0.113.5", false),
     a("www.blue16.nl", "internal", "20.50.1.10", true),         // owned + exploited → first
-    { ips: [{ ip: "45.11.20.99" }], _g: "unknown", _x: true },  // nameless BUT exploited → kept
+    { ips: [{ ip: "45.11.20.99", mde_device: "SRV-LEGACY01" }], _g: "unknown", _x: true },  // no DNS name, but Defender-known → device name
     a("vpn.blue16.nl", "internal", "192.0.2.10", false),
     { ips: [{ ip: "45.11.20.7" }], _g: "unknown", _x: false },  // nameless + clean → dropped
     a("legacy.blue16.nl", "unknown", "45.11.20.8", false),
   ];
   const rows = heroApi.heroRows(assets, "blue16.nl", { group: x => x._g, exploit: x => x._x, env: () => "Azure" });
   // Exploited first (owned before unknown among them); the nameless exploited host
-  // is surfaced as "(no name)"; the nameless clean IP is dropped.
-  assert.deepEqual(rows.map(r => r.sub), ["www", "(no name)", "vpn", "shop", "legacy"]);
+  // is surfaced by its Defender device name; the nameless clean IP is dropped.
+  assert.deepEqual(rows.map(r => r.sub), ["www", "SRV-LEGACY01", "vpn", "shop", "legacy"]);
   assert.equal(rows[0].own, "owned");
-  assert.equal(rows[1].sub, "(no name)");
+  assert.equal(rows[1].sub, "SRV-LEGACY01");
   assert.equal(rows[1].exploit, true);
   assert.ok(!rows.some(r => r.ip === "45.11.20.7"));  // nameless + not exploited is not drawn
   assert.equal(rows.find(r => r.sub === "shop").own, "hosted");
