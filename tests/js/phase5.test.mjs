@@ -26,8 +26,13 @@ const api = new Function(
             actionScore5, actionCsv5, pick5, OWN5, TYPE5, MDE5,
             mergeHosts, hostOwnerGroup, hostActionMap, riskLevel, overviewStats,
             assetSignal, assetExploitState, riskyPorts, dedupSoftware, modeSubtitle,
-            summarizeActions, rankThreatCards, isOwnedAsset };`
+            summarizeActions, rankThreatCards };`
 )();
+
+// The web-services gate — isWebFacing and its helpers. Extract the self-contained
+// WEB_PORTS block (sits above buildAssets) so the test tracks the shipped rule.
+const webSrc = html.slice(html.indexOf("const WEB_PORTS ="), html.indexOf("function buildAssets"));
+const webApi = new Function(`${webSrc} return { hasWebPort, hasAnyPort, isWebFacing };`)();
 
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
 // a plain esc() stub (the real esc lives further down the page).
@@ -193,16 +198,23 @@ test("names that share an address merge into one host", () => {
   assert.equal(shared.host, "ex");             // apex (fewest labels) is the representative
 });
 
-test("isOwnedAsset: an owned IP is kept even with no hostname or web port", () => {
-  // The signals that keep a bare IP's row (Azure resource / Defender device /
-  // ownership 'ours' / trusted named location) — the fix for hidden owned hosts.
-  assert.equal(api.isOwnedAsset({ ips: [{ owned: true, ports: [] }] }), true);
-  assert.equal(api.isOwnedAsset({ ips: [{ monitored: true, ports: [] }] }), true);
-  assert.equal(api.isOwnedAsset({ ips: [{ ownership: "ours", ports: [] }] }), true);
-  assert.equal(api.isOwnedAsset({ ips: [{ named_location: "HQ", ports: [] }] }), true);
-  // An unowned bare IP with no web port is not kept (dropped as before).
-  assert.equal(api.isOwnedAsset({ ips: [{ ownership: "third_party", owned: false, monitored: false }] }), false);
-  assert.equal(api.isOwnedAsset({ ips: [] }), false);
+test("isWebFacing: only web services stay — RDP/SSH-only and owned non-web drop", () => {
+  const h = (over) => ({ host: "www.example.com", ips: [{ ports: [], ...over }] });
+  const bare = (over) => ({ host: "", ips: [{ ports: [], ...over }] });
+  // Kept: a web port on any IP (standard or the recognised alt-web ports).
+  assert.equal(webApi.isWebFacing(h({ ports: [443] })), true);
+  assert.equal(webApi.isWebFacing(bare({ ports: [80] })), true);
+  assert.equal(webApi.isWebFacing(h({ ports: [8443] })), true);
+  // Kept: a name that resolved but no port was seen — unknown, not proven non-web.
+  assert.equal(webApi.isWebFacing(h({ ports: [] })), true);
+  // Dropped: only non-web ports, even on a named host (RDP + SSH + MySQL).
+  assert.equal(webApi.isWebFacing(h({ ports: [22, 3306, 3389] })), false);
+  // Dropped: owned/monitored boxes no longer earn a row on non-web ports alone —
+  // those belong to the operator's dedicated port tool.
+  assert.equal(webApi.isWebFacing(bare({ owned: true, ports: [3389] })), false);
+  assert.equal(webApi.isWebFacing(bare({ ownership: "ours", ports: [] })), false);
+  // Dropped: a bare IP with nothing web (no hostname, no web port).
+  assert.equal(webApi.isWebFacing(bare({ ports: [25] })), false);
 });
 
 test("owner grouping maps ownership to Internal / Partner / Unknown", () => {
