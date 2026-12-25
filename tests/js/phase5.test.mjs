@@ -34,6 +34,10 @@ const api = new Function(
 const webSrc = html.slice(html.indexOf("const WEB_PORTS ="), html.indexOf("function buildAssets"));
 const webApi = new Function(`${webSrc} return { hasWebPort, hasAnyPort, isWebFacing };`)();
 
+// The Unresolved-tab gate — dangling CNAMEs (takeover risk) only.
+const unrSrc = html.slice(html.indexOf("function unresolvedRisky"), html.indexOf("function tabBar"));
+const unrApi = new Function(`${unrSrc} return { unresolvedRisky };`)();
+
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
 // a plain esc() stub (the real esc lives further down the page).
 const ownSrc = html.slice(html.indexOf("const OWN_PRIORITY"), html.indexOf("function typeCell"));
@@ -196,6 +200,18 @@ test("names that share an address merge into one host", () => {
   const shared = merged.find(h => h.ips.some(r => r.ip === "1.1.1.1"));
   assert.deepEqual(shared.names.sort(), ["ex", "www.ex"]);
   assert.equal(shared.host, "ex");             // apex (fewest labels) is the representative
+});
+
+test("unresolvedRisky: keeps dangling CNAMEs, drops plain non-resolving names", () => {
+  const hosts = [
+    { hostname: "a.example.com", ips: [], dangling: true, cname: "gone.cloudapp.net" },
+    { hostname: "b.example.com", ips: [] },        // no A/AAAA, not dangling → noise, dropped
+    { hostname: "c.example.com", ips: [{}] },      // has an address — not an unresolved name
+  ];
+  // Only the takeover-risk name survives; the dead no-record name is dropped.
+  assert.deepEqual(unrApi.unresolvedRisky(hosts).map(h => h.hostname), ["a.example.com"]);
+  assert.equal(unrApi.unresolvedRisky([]).length, 0);
+  assert.equal(unrApi.unresolvedRisky(undefined).length, 0);
 });
 
 test("isWebFacing: only web services stay — RDP/SSH-only and owned non-web drop", () => {

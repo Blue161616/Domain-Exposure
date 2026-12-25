@@ -1995,6 +1995,13 @@ function ipCell(a) {
   return `<details class="ipx"><summary><code>${ips[0]}</code> <span class="ipmore">+${ips.length - 1}</span></summary>${rest}</details>`;
 }
 
+// Names worth listing under "Unresolved": dangling CNAMEs only — a target that no
+// longer resolves, i.e. a subdomain-takeover risk. Plain names with no A/AAAA
+// record are discovery noise (no service, no takeover vector), so they are
+// dropped, matching the web-services-only view. The takeover names are also
+// carried into Act now as action items, so nothing real is hidden here.
+function unresolvedRisky(hosts) { return (hosts || []).filter(h => h.dangling); }
+
 function tabBar() {
   const assets = buildAssets();
   const dangling = (RUN.hosts || []).filter(h => h.dangling);
@@ -2005,7 +2012,7 @@ function tabBar() {
   const actLabel = (acts > 0 && actions.every(it => it.state === "confirmed")) ? "Act now" : "Needs review";
   const g = { internal: 0, partner: 0, unknown: 0 };
   assets.forEach(a => g[hostOwnerGroup(a)]++);
-  const un = RUN.hosts.filter(h => !(h.ips || []).length).length;
+  const un = unresolvedRisky(RUN.hosts).length;
   const warn = dangling.length ? ` <span class="dangling" title="${dangling.length} dangling CNAME(s) — takeover risk">⚠</span>` : "";
   const tb = (id, label, n) => `<div class="tb ${TAB === id ? 'on' : ''}" onclick="setTab('${id}')">${label}${n != null ? `<span class="c">${n}</span>` : ""}</div>`;
   return `<div class="tabbar">
@@ -2020,16 +2027,14 @@ function tabBar() {
 function renderUnresolved() {
   const rows = [];
   let shown = 0;
-  RUN.hosts.filter(h => !(h.ips || []).length).forEach(h => {
+  unresolvedRisky(RUN.hosts).forEach(h => {
     if (SEARCH && !searchHit(h.hostname.toLowerCase(), SEARCH)) return;
     shown++;
-    const flag = h.dangling
-      ? '<span class="dangling" title="CNAME points to a target that no longer resolves — subdomain-takeover risk">⚠ dangling CNAME</span>'
-      : '<span class="muted">no A/AAAA record</span>';
+    const flag = '<span class="dangling" title="CNAME points to a target that no longer resolves — subdomain-takeover risk">⚠ dangling CNAME</span>';
     const cname = h.cname ? `<code>${h.cname}</code>` : '<span class="muted">—</span>';
     rows.push(`<tr><td>${h.hostname}</td><td>${cname}</td><td>${flag}</td><td class="muted">${h.discovered_via}</td></tr>`);
   });
-  const body = rows.length ? rows.join("") : '<tr><td colspan="4" class="empty">No unresolved names.</td></tr>';
+  const body = rows.length ? rows.join("") : '<tr><td colspan="4" class="empty">No dangling CNAMEs.</td></tr>';
   updateFilterStatus(shown, "name");
   return `<table><thead><tr><th>Name</th><th>CNAME target</th><th>Status</th><th>Found via</th></tr></thead><tbody>${body}</tbody></table>`;
 }
