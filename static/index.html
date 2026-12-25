@@ -2554,6 +2554,15 @@ function heroSubLabel(host, apex) {
   if (h.endsWith("." + a)) return h.slice(0, -(a.length + 1));
   return h;
 }
+// Pure: the best name to draw for a host — its public subdomain, else the Defender
+// device name (a real machine name we hold for an owned IP with no DNS record, the
+// same fallback the host table uses), else "(no name)". Keeps an exploited bare IP
+// from showing as anonymous when Defender knows the box by name.
+function heroHostName(a, apex) {
+  if (a && a.host) return heroSubLabel(a.host, apex);
+  const dev = ((a && a.ips) || []).map(r => r && r.mde_device).find(Boolean);
+  return dev || "(no name)";
+}
 const HERO_OWN = { internal: "owned", partner: "hosted", unknown: "unknown" };
 // Pure: pick the hosts to draw and map each to a flow row. Classifiers are injected
 // (group → owner group, exploit → bool, env → where-it-lives label) so this is
@@ -2564,7 +2573,7 @@ function heroRows(assets, apex, fns, cap) {
   // IP is exactly what the picture must not hide, so it is drawn as "(no name)".
   const rows = (assets || []).filter(a => a && (a.host || exp(a))).map(a => {
     const own = HERO_OWN[grp(a)] || "unknown";
-    return { host: a.host || "", sub: a.host ? heroSubLabel(a.host, apex) : "(no name)",
+    return { host: a.host || "", sub: heroHostName(a, apex),
       ip: (a.ips && a.ips[0] && a.ips[0].ip) || "", env: env(a) || "unknown",
       own, exploit: !!exp(a) };
   });
@@ -2619,7 +2628,7 @@ function heroFromExploits(assets, apex) {
   const affected = (assets || []).filter(a => a && assetExploitState(a, THREATS) === "confirmed");
   if (!affected.length) return "";
   const flows = affected.slice(0, 5).map(a => ({
-    sub: a.host ? _heroTrim(heroSubLabel(a.host, apex), 16) : "(no name)",
+    sub: _heroTrim(heroHostName(a, apex), 16),
     ip: (a.ips && a.ips[0] && a.ips[0].ip) || "",
     env: _heroTrim(hostedAt((a.ips && a.ips[0]) || {}) || "unknown", 30),
     own: HERO_OWN[hostOwnerGroup(a)] || "unknown",
