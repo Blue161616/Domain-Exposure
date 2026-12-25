@@ -489,6 +489,8 @@
   .mergefoot { color: var(--muted); font-size: 12px; margin: 10px 2px; font-style: italic; }
   /* ── Landing explainer diagram ─────────────────────────────────────────── */
   .lh { max-width: 1000px; margin: 18px auto 0; padding: 0 8px; }
+  /* The live Overview diagram fills the view and sits under the top actions. */
+  .lh-live { max-width: none; margin: 22px auto 0; border-top: 1px solid var(--border); padding-top: 20px; }
   .lh-title { text-align: center; color: var(--text); font-size: 16px; font-weight: 700; letter-spacing: .2px; }
   .lh-sub { text-align: center; color: var(--muted); font-size: 12.5px; margin: 5px 0 14px; }
   .lh svg { width: 100%; height: auto; display: block; }
@@ -1324,7 +1326,8 @@ function renderOverview(assets) {
     <div class="ovw-head"><h2>${esc(headline)}</h2><p>${esc(affLine)}${esc(chkLine)}</p></div>
     ${coverageBanner()}
     ${trustedLocationsNote()}
-    ${summaryHtml}</div>`;
+    ${summaryHtml}
+    ${heroFromRun(assets, (RUN.apexes && RUN.apexes[0]) || RUN.apex || "")}</div>`;
   // The exploit cards live in their own "Exploits" view (filled here so they track
   // the same counts as the overview).
   const xc = document.getElementById("xcards");
@@ -2497,8 +2500,107 @@ function _lhChip(x, yc, w, cls, label, tcls) {
   return `<rect class="${cls}" x="${x}" y="${yc - 17}" width="${w}" height="34" rx="8"/>`
     + `<text class="${tcls}" x="${x + w / 2}" y="${yc + 4.5}" text-anchor="middle">${label}</text>`;
 }
-function landingHero() {
+// ── Shared flow-diagram engine: domain → subdomain → IP → owner box, coloured by
+//    ownership (owned / hosted / unknown). A flow with a non-empty `risk` label is
+//    drawn as a red attack-path hop with a pulsing marker. Used by the landing
+//    explainer (demo data) and the live Overview diagram (real scanned data). ───
+function _heroTrim(s, n) { s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+function _heroSvg(flows, domTop, domBot, aria) {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const laneY = [54, 121, 188, 255, 322];
+  const DOM_X = 24, DOM_W = 120, DOM_CY = 188;
+  const SUB_X = 180, SUB_W = 110, IP_X = 424, IP_W = 132, ENV_X = 720, ENV_W = 256;
+  let wires = "", dots = "", chips = "", risk = "";
+  (flows || []).slice(0, laneY.length).forEach((f, i) => {
+    const y = laneY[i], c = f.own;
+    const p1 = `M ${DOM_X + DOM_W} ${DOM_CY} C ${DOM_X + DOM_W + 34} ${DOM_CY}, ${SUB_X - 34} ${y}, ${SUB_X} ${y}`;
+    const p2 = `M ${SUB_X + SUB_W} ${y} L ${IP_X} ${y}`;
+    const p3 = `M ${IP_X + IP_W} ${y} L ${ENV_X} ${y}`;
+    [[p1, c], [p2, c], [p3, f.risk ? "risk" : c]].forEach(([p, wc]) => { wires += `<path class="wire w-${wc} flow" d="${p}"/>`; });
+    if (!reduce) [[p1, c], [p2, c], [p3, f.risk ? "risk" : c]].forEach(([p, wc], k) =>
+      dots += `<circle r="3.2" class="dot-${wc}"><animateMotion dur="${1.7 + k * 0.2}s" begin="${i * 0.14}s" repeatCount="indefinite" path="${p}"/></circle>`);
+    chips += _lhChip(SUB_X, y, SUB_W, "node", esc(f.sub), "nlabel");
+    chips += _lhChip(IP_X, y, IP_W, "node", esc(f.ip || "—"), "ip");
+    chips += _lhChip(ENV_X, y, ENV_W, `node env-${c}`, esc(f.env), "elabel");
+    if (f.risk) {
+      const cx = ENV_X + ENV_W - 13, cy = y - 11;
+      risk += `<circle class="riskring riskpulse" cx="${cx}" cy="${cy}" r="10"/>`
+        + `<circle class="riskdot" cx="${cx}" cy="${cy}" r="4.5"/>`
+        + `<text class="elabel" x="${cx}" y="${cy + 3.5}" text-anchor="middle" style="fill:#0b1017;font-size:10px">!</text>`
+        + `<text class="risklabel" x="${ENV_X + ENV_W / 2}" y="${y + 31}" text-anchor="middle">⚠ ${esc(f.risk)}</text>`;
+    }
+  });
+  const domain = `<rect class="node domain" x="${DOM_X}" y="${DOM_CY - 54}" width="${DOM_W}" height="108" rx="12"/>`
+    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY - 2}" text-anchor="middle">${esc(domTop)}</text>`
+    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY + 18}" text-anchor="middle">${esc(domBot)}</text>`;
+  const caps = `<text class="cap" x="${DOM_X + DOM_W / 2}" y="16" text-anchor="middle">YOUR DOMAIN</text>`
+    + `<text class="cap" x="${SUB_X + SUB_W / 2}" y="16" text-anchor="middle">SUBDOMAINS</text>`
+    + `<text class="cap" x="${IP_X + IP_W / 2}" y="16" text-anchor="middle">RESOLVE TO IP</text>`
+    + `<text class="cap" x="${ENV_X + ENV_W / 2}" y="16" text-anchor="middle">WHERE IT LIVES · WHO OWNS IT</text>`;
+  return `<svg viewBox="0 0 1000 360" role="img" aria-label="${esc(aria || "Domain exposure flow diagram")}">`
+    + wires + dots + domain + chips + risk + caps + `</svg>`;
+}
+// Pure: a host's label relative to the apex ("www.a.com"@"a.com" → "www";
+// the apex itself → "@"; a name not under the apex is shown in full).
+function heroSubLabel(host, apex) {
+  const h = String(host == null ? "" : host).trim().toLowerCase().replace(/\.+$/, "");
+  const a = String(apex == null ? "" : apex).trim().toLowerCase().replace(/\.+$/, "");
+  if (!h) return "";
+  if (!a || h === a) return "@";
+  if (h.endsWith("." + a)) return h.slice(0, -(a.length + 1));
+  return h;
+}
+const HERO_OWN = { internal: "owned", partner: "hosted", unknown: "unknown" };
+// Pure: pick the hosts to draw and map each to a flow row. Classifiers are injected
+// (group → owner group, exploit → bool, env → where-it-lives label) so this is
+// testable without the page's globals. Worst-first: exploited, then owned, etc.
+function heroRows(assets, apex, fns, cap) {
+  const f = fns || {}, grp = f.group || (() => "unknown"), exp = f.exploit || (() => false), env = f.env || (() => "");
+  const rows = (assets || []).filter(a => a && a.host).map(a => {
+    const own = HERO_OWN[grp(a)] || "unknown";
+    return { host: a.host, sub: heroSubLabel(a.host, apex),
+      ip: (a.ips && a.ips[0] && a.ips[0].ip) || "", env: env(a) || "unknown",
+      own, exploit: !!exp(a) };
+  });
+  const OWN_ORDER = { owned: 0, hosted: 1, unknown: 2 };
+  const rank = r => (r.exploit ? 0 : 1) * 10 + (OWN_ORDER[r.own] == null ? 3 : OWN_ORDER[r.own]);
+  rows.sort((x, y) => rank(x) - rank(y) || (x.host < y.host ? -1 : x.host > y.host ? 1 : 0));
+  return rows.slice(0, cap == null ? 5 : cap);
+}
+// The live Overview diagram: real apex + top hosts, coloured by ownership, red for
+// a host a tracked exploit hits. Empty string when there is no named host to show.
+function heroFromRun(assets, apex) {
+  const rows = heroRows(assets, apex, {
+    group: hostOwnerGroup,
+    exploit: a => assetExploitState(a, THREATS) === "confirmed",
+    env: a => hostedAt((a.ips && a.ips[0]) || {}),
+  });
+  if (!rows.length) return "";
+  const OWNW = { owned: "Owned", hosted: "Partner", unknown: "Unknown owner" };
+  const flows = rows.map(r => ({
+    sub: _heroTrim(r.sub, 16), ip: r.ip,
+    env: _heroTrim(`${r.env}${OWNW[r.own] ? " · " + OWNW[r.own] : ""}`, 30),
+    own: r.own, risk: r.exploit ? "known exploit — fix first" : "",
+  }));
+  const parts = String(apex || "").split(".");
+  const domTop = parts[0] || apex || "your domain";
+  const domBot = parts.length > 1 ? "." + parts.slice(1).join(".") : "";
+  const totalNamed = (assets || []).filter(a => a && a.host).length;
+  const more = totalNamed > rows.length
+    ? `<div class="lh-hint">Showing ${rows.length} of ${totalNamed} named hosts — the full inventory is in <b>List</b>.</div>` : "";
+  return `<div class="lh lh-live">
+    <div class="lh-title">Where your names live</div>
+    <div class="lh-sub">Each name you own, the IP it resolves to and who runs that address — red marks a host on a tracked exploit's path.</div>
+    ${_heroSvg(flows, domTop, domBot, "Your subdomains resolve to IPs owned by you, a partner or an unknown party; red marks a host a tracked exploit hits.")}
+    <div class="lh-legend">
+      <span><i style="background:#3fb950"></i><b>Owned</b></span>
+      <span><i style="background:#8b949e"></i><b>Partner</b> — hosted by a provider</span>
+      <span><i style="background:#d29922"></i><b>Unknown</b> — owner to confirm</span>
+      <span><i style="background:#f85149"></i><b>Exploitable</b> — fix first</span>
+    </div>
+    ${more}</div>`;
+}
+function landingHero() {
   const flows = [
     { sub: "www",    ip: "20.50.1.10",  env: "Azure — Owned",       own: "owned", sw: "IIS 10.0" },
     { sub: "api",    ip: "20.60.2.20",  env: "Azure — Owned",       own: "owned"   },
@@ -2506,39 +2608,10 @@ function landingHero() {
     { sub: "shop",   ip: "203.0.113.5", env: "Third-party — Hosted", own: "hosted" },
     { sub: "legacy", ip: "45.11.20.7",  env: "Unknown owner",       own: "unknown" },
   ];
-  const laneY = [54, 121, 188, 255, 322];
-  const DOM_X = 24, DOM_W = 120, DOM_CY = 188;
-  const SUB_X = 180, SUB_W = 110, IP_X = 424, IP_W = 132, ENV_X = 720, ENV_W = 256;
-  let wires = "", dots = "", chips = "", risk = "";
-  flows.forEach((f, i) => {
-    const y = laneY[i], c = f.own;
-    const p1 = `M ${DOM_X + DOM_W} ${DOM_CY} C ${DOM_X + DOM_W + 34} ${DOM_CY}, ${SUB_X - 34} ${y}, ${SUB_X} ${y}`;
-    const p2 = `M ${SUB_X + SUB_W} ${y} L ${IP_X} ${y}`;
-    const p3 = `M ${IP_X + IP_W} ${y} L ${ENV_X} ${y}`;
-    // The hop into an exploitable host is drawn red — the attack path, not just ownership.
-    [[p1, c], [p2, c], [p3, f.sw ? "risk" : c]].forEach(([p, wc]) => { wires += `<path class="wire w-${wc} flow" d="${p}"/>`; });
-    if (!reduce) [[p1, c], [p2, c], [p3, f.sw ? "risk" : c]].forEach(([p, wc], k) =>
-      dots += `<circle r="3.2" class="dot-${wc}"><animateMotion dur="${1.7 + k * 0.2}s" begin="${i * 0.14}s" repeatCount="indefinite" path="${p}"/></circle>`);
-    chips += _lhChip(SUB_X, y, SUB_W, "node", f.sub, "nlabel");
-    chips += _lhChip(IP_X, y, IP_W, "node", f.ip, "ip");
-    chips += _lhChip(ENV_X, y, ENV_W, `node env-${c}`, f.env, "elabel");
-    if (f.sw) {  // owned, but running software with a known exploit → show the risk
-      const cx = ENV_X + ENV_W - 13, cy = y - 11;
-      risk += `<circle class="riskring riskpulse" cx="${cx}" cy="${cy}" r="10"/>`
-        + `<circle class="riskdot" cx="${cx}" cy="${cy}" r="4.5"/>`
-        + `<text class="elabel" x="${cx}" y="${cy + 3.5}" text-anchor="middle" style="fill:#0b1017;font-size:10px">!</text>`
-        + `<text class="risklabel" x="${ENV_X + ENV_W / 2}" y="${y + 31}" text-anchor="middle">⚠ ${f.sw} — known exploit, proven</text>`;
-    }
-  });
-  const domain = `<rect class="node domain" x="${DOM_X}" y="${DOM_CY - 54}" width="${DOM_W}" height="108" rx="12"/>`
-    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY - 2}" text-anchor="middle">contoso</text>`
-    + `<text class="nlabel" x="${DOM_X + DOM_W / 2}" y="${DOM_CY + 18}" text-anchor="middle">.com</text>`;
-  const caps = `<text class="cap" x="${DOM_X + DOM_W / 2}" y="16" text-anchor="middle">YOUR DOMAIN</text>`
-    + `<text class="cap" x="${SUB_X + SUB_W / 2}" y="16" text-anchor="middle">SUBDOMAINS</text>`
-    + `<text class="cap" x="${IP_X + IP_W / 2}" y="16" text-anchor="middle">RESOLVE TO IP</text>`
-    + `<text class="cap" x="${ENV_X + ENV_W / 2}" y="16" text-anchor="middle">WHERE IT LIVES · WHO OWNS IT</text>`;
-  const svg = `<svg viewBox="0 0 1000 360" role="img" aria-label="A domain's subdomains resolve to IP addresses hosted on-premises, in Azure, by third parties, or an unknown owner — and one owned host runs software with a known, proven exploit.">`
-    + wires + dots + domain + chips + risk + caps + `</svg>`;
+  const svg = _heroSvg(
+    flows.map(f => ({ sub: f.sub, ip: f.ip, env: f.env, own: f.own, risk: f.sw ? `${f.sw} — known exploit, proven` : "" })),
+    "contoso", ".com",
+    "A domain's subdomains resolve to IP addresses hosted on-premises, in Azure, by third parties, or an unknown owner — and one owned host runs software with a known, proven exploit.");
   return `<div class="lh">
     <div class="lh-title">One domain, many homes</div>
     <div class="lh-sub">Domain Exposure maps every name you own to the IP it resolves to, who owns that address — and which hosts are exploitable.</div>

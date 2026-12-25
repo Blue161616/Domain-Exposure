@@ -38,6 +38,10 @@ const webApi = new Function(`${webSrc} return { hasWebPort, hasAnyPort, isWebFac
 const unrSrc = html.slice(html.indexOf("function unresolvedRisky"), html.indexOf("function tabBar"));
 const unrApi = new Function(`${unrSrc} return { unresolvedRisky };`)();
 
+// The live Overview diagram's pure data mapper (classifiers injected).
+const heroSrc = html.slice(html.indexOf("function heroSubLabel"), html.indexOf("function heroFromRun"));
+const heroApi = new Function(`${heroSrc} return { heroSubLabel, heroRows };`)();
+
 // ownershipCell sits just before the Phase 5 block; extract it on its own, with
 // a plain esc() stub (the real esc lives further down the page).
 const ownSrc = html.slice(html.indexOf("const OWN_PRIORITY"), html.indexOf("function typeCell"));
@@ -200,6 +204,36 @@ test("names that share an address merge into one host", () => {
   const shared = merged.find(h => h.ips.some(r => r.ip === "1.1.1.1"));
   assert.deepEqual(shared.names.sort(), ["ex", "www.ex"]);
   assert.equal(shared.host, "ex");             // apex (fewest labels) is the representative
+});
+
+test("heroSubLabel: strips the apex, apex itself is @, foreign names shown whole", () => {
+  assert.equal(heroApi.heroSubLabel("www.blue16.nl", "blue16.nl"), "www");
+  assert.equal(heroApi.heroSubLabel("a.b.contoso.example", "contoso.example"), "a.b");
+  assert.equal(heroApi.heroSubLabel("blue16.nl", "blue16.nl"), "@");
+  assert.equal(heroApi.heroSubLabel("WWW.Blue16.NL.", "blue16.nl"), "www");
+  assert.equal(heroApi.heroSubLabel("other.com", "blue16.nl"), "other.com");
+  assert.equal(heroApi.heroSubLabel("", "blue16.nl"), "");
+});
+
+test("heroRows: named hosts only, bucket + exploit mapping, worst-first, capped", () => {
+  const a = (host, group, ip, exploit) => ({ host, ips: [{ ip }], _g: group, _x: exploit });
+  const assets = [
+    a("shop.blue16.nl", "partner", "203.0.113.5", false),
+    a("www.blue16.nl", "internal", "20.50.1.10", true),   // owned + exploited → first
+    a("vpn.blue16.nl", "internal", "192.0.2.10", false),
+    { ips: [{ ip: "45.11.20.7" }], _g: "unknown", _x: false },  // no host → dropped
+    a("legacy.blue16.nl", "unknown", "45.11.20.8", false),
+  ];
+  const rows = heroApi.heroRows(assets, "blue16.nl", {
+    group: x => x._g, exploit: x => x._x, env: () => "Azure",
+  });
+  assert.deepEqual(rows.map(r => r.sub), ["www", "vpn", "shop", "legacy"]);  // nameless dropped, exploited first
+  assert.equal(rows[0].own, "owned");
+  assert.equal(rows[0].exploit, true);
+  assert.equal(rows.find(r => r.sub === "shop").own, "hosted");
+  assert.equal(rows.find(r => r.sub === "legacy").own, "unknown");
+  // cap limits the rows drawn
+  assert.equal(heroApi.heroRows(assets, "blue16.nl", { group: x => x._g, exploit: x => x._x, env: () => "" }, 2).length, 2);
 });
 
 test("unresolvedRisky: keeps dangling CNAMEs, drops plain non-resolving names", () => {
